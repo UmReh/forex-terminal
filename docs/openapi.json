@@ -1,0 +1,1043 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Forex Terminal API",
+    "version": "1.0.0",
+    "description": "Demo trading API. All prices are simulated.\n\n- Prices, volumes and money are decimal strings.\n- Times are UTC ISO 8601. IDs are opaque strings.\n- Within v1 only optional fields are added. Clients must ignore unknown fields and tolerate unknown error codes.\n\nLive updates are described in websocket.md."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "operationId": "login",
+        "summary": "Log in",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "email": "demo@example.com",
+                "password": "demo-password"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "description": "Wrong email or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "INVALID_CREDENTIALS",
+                    "message": "Wrong email or password",
+                    "request_id": "req_77"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "operationId": "refresh",
+        "summary": "Exchange a refresh token for new tokens",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New tokens. The old refresh token stops working.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tokens"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "Revoke a refresh token",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Logged out"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/account": {
+      "get": {
+        "operationId": "getAccount",
+        "summary": "Balance, equity and margin",
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/instruments": {
+      "get": {
+        "operationId": "listInstruments",
+        "summary": "Tradable symbols",
+        "responses": {
+          "200": {
+            "description": "All instruments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "instruments"
+                  ],
+                  "properties": {
+                    "instruments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Instrument"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/orders": {
+      "post": {
+        "operationId": "placeOrder",
+        "summary": "Place a market order",
+        "description": "Each filled order opens its own position. An opposite order does not close an existing one.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderRequest"
+              },
+              "example": {
+                "symbol": "EURUSD",
+                "side": "buy",
+                "type": "market",
+                "volume": "0.10",
+                "max_slippage_points": 10,
+                "stop_loss": "1.07800",
+                "take_profit": "1.09200"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Order sent, not yet filled. The result arrives in order.updated or GET /orders/{order_id}.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAccepted"
+                },
+                "example": {
+                  "order_id": "ord_1001",
+                  "status": "sent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/KeyReused"
+          },
+          "422": {
+            "description": "The account cannot cover the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "INSUFFICIENT_MARGIN",
+                    "message": "Not enough free margin",
+                    "request_id": "req_77"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listOrders",
+        "summary": "The 100 most recent orders, newest first",
+        "responses": {
+          "200": {
+            "description": "Orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "orders"
+                  ],
+                  "properties": {
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Order"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/orders/{order_id}": {
+      "get": {
+        "operationId": "getOrder",
+        "summary": "One order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "ord_1001"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Order"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/positions": {
+      "get": {
+        "operationId": "listPositions",
+        "summary": "Open positions",
+        "responses": {
+          "200": {
+            "description": "Open positions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "positions"
+                  ],
+                  "properties": {
+                    "positions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Position"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/positions/{position_id}/close": {
+      "post": {
+        "operationId": "closePosition",
+        "summary": "Close a whole position",
+        "description": "Closing places a market order in the opposite direction, so it needs an Idempotency-Key.",
+        "parameters": [
+          {
+            "name": "position_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "pos_501"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Closing order sent. The result arrives like any other order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAccepted"
+                },
+                "example": {
+                  "order_id": "ord_1002",
+                  "status": "sent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Position is already closed, or the key was used for a different request (IDEMPOTENCY_KEY_REUSED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "POSITION_CLOSED",
+                    "message": "Position is already closed",
+                    "request_id": "req_77"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "New UUID for each order. Reuse it only to retry the same request: the server returns the original response and places no second order.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Missing or invalid input",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "INVALID_REQUEST",
+                "message": "volume must be a multiple of 0.01",
+                "request_id": "req_77"
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Token is missing, invalid or expired",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "UNAUTHORIZED",
+                "message": "Access token expired",
+                "request_id": "req_77"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such item on this account",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "Not found",
+                "request_id": "req_77"
+              }
+            }
+          }
+        }
+      },
+      "KeyReused": {
+        "description": "The key was already used for a different request",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "IDEMPOTENCY_KEY_REUSED",
+                "message": "Idempotency-Key was used for a different request",
+                "request_id": "req_77"
+              }
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Unexpected server error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Something went wrong",
+                "request_id": "req_77"
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Side": {
+        "type": "string",
+        "enum": [
+          "buy",
+          "sell"
+        ]
+      },
+      "OrderType": {
+        "type": "string",
+        "enum": [
+          "market"
+        ]
+      },
+      "OrderStatus": {
+        "type": "string",
+        "enum": [
+          "created",
+          "sent",
+          "accepted",
+          "partially_filled",
+          "filled",
+          "rejected",
+          "cancelled",
+          "unknown"
+        ],
+        "description": "unknown means the liquidity provider did not answer in time. The order may or may not have filled, so do not place it again."
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        }
+      },
+      "Tokens": {
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "Works once. Each refresh returns a new one."
+          },
+          "expires_in": {
+            "type": "integer",
+            "description": "Seconds until the access token expires",
+            "examples": [
+              900
+            ]
+          }
+        }
+      },
+      "Account": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "currency",
+          "leverage",
+          "balance",
+          "equity",
+          "margin",
+          "free_margin"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "examples": [
+              "USD"
+            ]
+          },
+          "leverage": {
+            "type": "integer",
+            "description": "100 means 1:100",
+            "examples": [
+              100
+            ]
+          },
+          "balance": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Money after closed trades",
+            "examples": [
+              "10000.00"
+            ]
+          },
+          "equity": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Balance plus P&L of open positions",
+            "examples": [
+              "10012.40"
+            ]
+          },
+          "margin": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Money held for open positions",
+            "examples": [
+              "108.45"
+            ]
+          },
+          "free_margin": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Equity minus margin",
+            "examples": [
+              "9903.95"
+            ]
+          }
+        }
+      },
+      "Instrument": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "base_currency",
+          "quote_currency",
+          "digits",
+          "contract_size",
+          "min_volume",
+          "max_volume",
+          "volume_step"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "examples": [
+              "EURUSD"
+            ]
+          },
+          "base_currency": {
+            "type": "string",
+            "examples": [
+              "EUR"
+            ]
+          },
+          "quote_currency": {
+            "type": "string",
+            "examples": [
+              "USD"
+            ]
+          },
+          "digits": {
+            "type": "integer",
+            "description": "Decimal places in a price. One point is the last decimal place.",
+            "examples": [
+              5
+            ]
+          },
+          "contract_size": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Units of base currency in 1 lot",
+            "examples": [
+              "100000"
+            ]
+          },
+          "min_volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Smallest order, in lots",
+            "examples": [
+              "0.01"
+            ]
+          },
+          "max_volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Largest order, in lots",
+            "examples": [
+              "50.00"
+            ]
+          },
+          "volume_step": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Volume must be a multiple of this",
+            "examples": [
+              "0.01"
+            ]
+          }
+        }
+      },
+      "OrderRequest": {
+        "type": "object",
+        "required": [
+          "symbol",
+          "side",
+          "type",
+          "volume"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "examples": [
+              "EURUSD"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrderType"
+          },
+          "volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Volume in lots",
+            "examples": [
+              "0.10"
+            ]
+          },
+          "max_slippage_points": {
+            "type": "integer",
+            "description": "Largest accepted price slippage, in points",
+            "minimum": 0
+          },
+          "stop_loss": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Stop loss price",
+            "examples": [
+              "1.07800"
+            ]
+          },
+          "take_profit": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Take profit price",
+            "examples": [
+              "1.09200"
+            ]
+          }
+        }
+      },
+      "OrderAccepted": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "status"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "symbol",
+          "side",
+          "type",
+          "volume",
+          "status",
+          "filled_volume",
+          "avg_price",
+          "max_slippage_points",
+          "stop_loss",
+          "take_profit",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string",
+            "examples": [
+              "EURUSD"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrderType"
+          },
+          "volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Volume in lots",
+            "examples": [
+              "0.10"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "filled_volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Volume filled so far, in lots",
+            "examples": [
+              "0.10"
+            ]
+          },
+          "avg_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Average fill price, null until something fills",
+            "examples": [
+              "1.08452"
+            ]
+          },
+          "max_slippage_points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Largest accepted price slippage, in points",
+            "minimum": 0
+          },
+          "stop_loss": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Stop loss price",
+            "examples": [
+              "1.07800"
+            ]
+          },
+          "take_profit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Take profit price",
+            "examples": [
+              "1.09200"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Position": {
+        "type": "object",
+        "required": [
+          "position_id",
+          "symbol",
+          "side",
+          "volume",
+          "open_price",
+          "current_price",
+          "unrealized_pnl",
+          "status",
+          "opened_at"
+        ],
+        "properties": {
+          "position_id": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string",
+            "examples": [
+              "EURUSD"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "volume": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Volume in lots",
+            "examples": [
+              "0.10"
+            ]
+          },
+          "open_price": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Average fill price of the opening order",
+            "examples": [
+              "1.08452"
+            ]
+          },
+          "current_price": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Price the position would close at now: bid for a buy, ask for a sell. For a closed position, the price it closed at.",
+            "examples": [
+              "1.08600"
+            ]
+          },
+          "unrealized_pnl": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "P&L at current_price, in account currency, calculated by the server. 0.00 once closed, because the result is then in the balance.",
+            "examples": [
+              "14.80"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "opened_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "request_id"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable code for programs. New codes may be added."
+              },
+              "message": {
+                "type": "string",
+                "description": "Text for people"
+              },
+              "request_id": {
+                "type": "string",
+                "description": "Quote this when reporting a problem"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
