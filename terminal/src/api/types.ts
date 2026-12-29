@@ -143,3 +143,14 @@ export type ServerMessage =
   | Envelope<"position.updated", Position>
   | Envelope<"account.updated", Account>
   | Envelope<"error", ApiError["error"]>;
+
+export class RequestError extends Error {
+  code: string;
+  requestId: string;
+
+  constructor(body: ApiError["error"]) {
+    super(body.message);
+    this.code = body.code;
+    this.requestId = body.request_id;
+  }
+}

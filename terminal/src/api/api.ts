@@ -1,0 +1,45 @@
+import { mock } from "./mock/orders";
+import { RequestError } from "./types";
+import type { Instrument, LoginRequest, OrderAccepted, OrderRequest, Tokens } from "./types";
+
+export const useMock = import.meta.env.VITE_USE_MOCK !== "0";
+export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
+
+export interface Api {
+  login(credentials: LoginRequest): Promise<Tokens>;
+  getInstruments(token: string): Promise<Instrument[]>;
+  placeOrder(token: string, order: OrderRequest, idempotencyKey: string): Promise<OrderAccepted>;
+  closePosition(token: string, positionId: string, idempotencyKey: string): Promise<OrderAccepted>;
+}
+
+async function request(method: string, path: string, headers: HeadersInit, body?: unknown) {
+  const response = await fetch(`${apiUrl}/api/v1${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new RequestError(result.error);
+  return result;
+}
+
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+export const server: Api = {
+  login: (credentials) => request("POST", "/auth/login", {}, credentials),
+
+  getInstruments: async (token) =>
+    (await request("GET", "/instruments", bearer(token))).instruments,
+
+  placeOrder: (token, order, idempotencyKey) =>
+    request("POST", "/orders", { ...bearer(token), "Idempotency-Key": idempotencyKey }, order),
+
+  closePosition: (token, positionId, idempotencyKey) =>
+    request("POST", `/positions/${encodeURIComponent(positionId)}/close`, {
+      ...bearer(token),
+      "Idempotency-Key": idempotencyKey,
+    }),
+};
+
+export const api: Api = useMock ? mock : server;
