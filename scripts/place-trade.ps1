@@ -5,7 +5,8 @@ param(
     [string]$Volume = "0.10",
     [string]$Symbol = "EURUSD",
     [string]$Key = [guid]::NewGuid(),
-    [string]$ApiUrl = "http://localhost:8080"
+    # Not localhost: PowerShell tries IPv6 first there, which costs 2 seconds
+    [string]$ApiUrl = "http://127.0.0.1:8080"
 )
 $ErrorActionPreference = "Stop"
 $api = "$ApiUrl/api/v1"
