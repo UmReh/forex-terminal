@@ -43,7 +43,11 @@ export class MockServer implements Api {
     if (email !== "demo@example.com" || password !== "demo-password")
       fail("INVALID_CREDENTIALS", "Wrong email or password");
     this.prices.buildHistory();
-    return { access_token: TOKEN, refresh_token: "mock-refresh-token", expires_in: 900 };
+    return this.tokens();
+  }
+
+  async refresh() {
+    return this.tokens();
   }
 
   async getInstruments(token: string) {
@@ -276,6 +280,10 @@ export class MockServer implements Api {
   }
 
   // Small helpers
+
+  private tokens() {
+    return { access_token: TOKEN, refresh_token: "mock-refresh-token", expires_in: 900 };
+  }
 
   private openPositions(): Position[] {
     return [...this.positions.values()].filter((position) => position.status === "open");

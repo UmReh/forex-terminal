@@ -41,8 +41,8 @@ export function connectServer(token: string, symbols: string[], handlers: Socket
       handlers.onMessage(message);
     };
     socket.onclose = ({ code }) => {
-      if (code === TOKEN_REFUSED) return handlers.onExpired();
       handlers.onStatus("closed");
+      if (code === TOKEN_REFUSED) return handlers.onExpired();
       retryTimer = setTimeout(open, retryDelay);
       retryDelay = Math.min(retryDelay * 2, LONGEST_RETRY_MS);
     };

@@ -14,6 +14,7 @@ export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
 export interface Api {
   login(credentials: LoginRequest): Promise<Tokens>;
+  refresh(refreshToken: string): Promise<Tokens>;
   getInstruments(token: string): Promise<Instrument[]>;
   getCandles(token: string, symbol: string): Promise<Candle[]>;
   placeOrder(token: string, order: OrderRequest, idempotencyKey: string): Promise<OrderAccepted>;
@@ -36,6 +37,9 @@ const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 export const server: Api = {
   login: (credentials) => request("POST", "/auth/login", {}, credentials),
+
+  refresh: (refreshToken) =>
+    request("POST", "/auth/refresh", {}, { refresh_token: refreshToken }),
 
   getInstruments: async (token) =>
     (await request("GET", "/instruments", bearer(token))).instruments,

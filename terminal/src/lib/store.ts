@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api } from "../api/api";
 import { connect } from "../api/socket";
-import type { SocketStatus } from "../api/socket";
+import type { SocketHandlers, SocketStatus } from "../api/socket";
 import { RequestError } from "../api/types";
 import type {
   Account,
@@ -13,6 +13,7 @@ import type {
   Position,
   Quote,
   ServerMessage,
+  Tokens,
 } from "../api/types";
 import { addTick } from "./candles";
 import { pnl } from "./money";
@@ -114,91 +115,161 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
 }
 
 const SCREEN_UPDATE_MS = 250;
+const RENEW_BEFORE_EXPIRY_MS = 60_000;
+const RENEW_RETRY_MS = 5000;
 
 let disconnect = () => {};
+let openSocket = () => {};
+let refreshToken: string | null = null;
+let renewTimer: number | undefined;
+let renewing: Promise<boolean> | null = null;
 // Quotes that arrived since the last screen update
 let waiting: LiveQuote[] = [];
 // An order we sent without learning whether the server got it
 let unconfirmed: { request: string; key: string } | null = null;
 
-export const useStore = create<State & Actions>((set, get) => ({
-  ...loggedOut,
+export const useStore = create<State & Actions>((set, get) => {
+  function saveTokens(tokens: Tokens) {
+    refreshToken = tokens.refresh_token;
+    set({ token: tokens.access_token });
+    clearTimeout(renewTimer);
+    renewTimer = setTimeout(renewSoon, tokens.expires_in * 1000 - RENEW_BEFORE_EXPIRY_MS);
+  }
 
-  async login(email, password) {
-    const { access_token } = await api.login({ email, password });
-    const instruments = await api.getInstruments(access_token);
-    const symbols = instruments.map((instrument) => instrument.symbol);
-
-
-    async function loadHistory() {
-      try {
-        const history = await Promise.all(symbols.map((s) => api.getCandles(access_token, s)));
-        if (get().token !== access_token) return; // Logged out meanwhile
-        const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
-        set({ candles, historyFailed: false });
-      } catch {
-        set({ historyFailed: true });
-      }
-    }
-
-    const showQuotes = () => {
-      if (waiting.length === 0) return;
-      const batch = waiting;
-      waiting = [];
-      set((state) => applyQuotes(state, batch));
-    };
-
-    set({ token: access_token, instruments, symbol: symbols[0], notice: "" });
-    const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
-    const closeSocket = connect(access_token, symbols, {
-      onStatus: (status) => set({ status }),
-      onMessage(message) {
-        if (message.type === "quote") {
-          waiting.push(received(message.data));
-          return;
-        }
-        // Older quotes first, so they cannot overwrite the server's newer P&L
-        showQuotes();
-        set((state) => applyMessage(state, message));
-        // Also after a reconnect, to fill in the candles we missed
-        if (message.type === "snapshot") void loadHistory();
-      },
-      onExpired() {
+  // Returns whether we have a new token
+  async function requestTokens(oldToken: string): Promise<boolean> {
+    try {
+      const tokens = await api.refresh(oldToken);
+      if (refreshToken !== oldToken) return false; // Logged out meanwhile
+      saveTokens(tokens);
+      openSocket(); // The old connection would end with the old token
+      return true;
+    } catch (cause) {
+      if (refreshToken !== oldToken) return false;
+      if (cause instanceof RequestError && cause.code === "UNAUTHORIZED") {
         get().logout();
         set({ notice: "Your session has ended. Log in again." });
-      },
-    });
-    disconnect = () => {
-      clearInterval(timer);
-      closeSocket();
-      waiting = [];
-    };
-  },
-
-  logout() {
-    disconnect();
-    unconfirmed = null;
-    set(loggedOut);
-  },
-
-  selectSymbol: (symbol) => set({ symbol }),
-
-  // Sending the same order again after a lost reply reuses its key, so it cannot fill twice
-  async placeOrder(order) {
-    const request = JSON.stringify(order);
-    const key = unconfirmed?.request === request ? unconfirmed.key : crypto.randomUUID();
-    unconfirmed = { request, key };
-    try {
-      const accepted = await api.placeOrder(get().token ?? "", order, key);
-      unconfirmed = null;
-      return accepted;
-    } catch (cause) {
-      const refused = cause instanceof RequestError && cause.code !== "INTERNAL_ERROR";
-      if (refused) unconfirmed = null;
-      throw cause;
+      } else {
+        clearTimeout(renewTimer);
+        renewTimer = setTimeout(renewSoon, RENEW_RETRY_MS);
+      }
+      return false;
     }
-  },
+  }
 
-  closePosition: (positionId) =>
-    api.closePosition(get().token ?? "", positionId, crypto.randomUUID()),
-}));
+  // A refresh token works once, and using it twice ends the session. So everyone who needs a
+  // new token at the same time waits for the same request.
+  function renew(): Promise<boolean> {
+    if (!refreshToken) return Promise.resolve(false);
+    renewing ??= requestTokens(refreshToken).finally(() => (renewing = null));
+    return renewing;
+  }
+
+  const renewSoon = () => void renew();
+
+  // After a 401, gets a new token and tries once more
+  async function withToken<T>(call: (token: string) => Promise<T>): Promise<T> {
+    const token = get().token ?? "";
+    try {
+      return await call(token);
+    } catch (cause) {
+      const expired = cause instanceof RequestError && cause.code === "UNAUTHORIZED";
+      if (!expired) throw cause;
+      // Another request may have renewed it already
+      const renewed = get().token !== token || (await renew());
+      const newToken = get().token;
+      if (!renewed || !newToken) throw cause;
+      return call(newToken);
+    }
+  }
+
+  return {
+    ...loggedOut,
+
+    async login(email, password) {
+      const tokens = await api.login({ email, password });
+      const instruments = await api.getInstruments(tokens.access_token);
+      const symbols = instruments.map((instrument) => instrument.symbol);
+
+      async function loadHistory() {
+        try {
+          const load = (s: string) => withToken((token) => api.getCandles(token, s));
+          const history = await Promise.all(symbols.map(load));
+          if (!get().token) return; // Logged out meanwhile
+          const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
+          set({ candles, historyFailed: false });
+        } catch {
+          set({ historyFailed: true });
+        }
+      }
+
+      const showQuotes = () => {
+        if (waiting.length === 0) return;
+        const batch = waiting;
+        waiting = [];
+        set((state) => applyQuotes(state, batch));
+      };
+
+      set({ instruments, symbol: symbols[0], notice: "" });
+      saveTokens(tokens);
+      const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
+      const handlers: SocketHandlers = {
+        onStatus: (status) => set({ status }),
+        onMessage(message) {
+          if (message.type === "quote") {
+            waiting.push(received(message.data));
+            return;
+          }
+          // Older quotes first, so they cannot overwrite the server's newer P&L
+          showQuotes();
+          set((state) => applyMessage(state, message));
+          // Also after a reconnect, to fill in the candles we missed
+          if (message.type === "snapshot") void loadHistory();
+        },
+        onExpired: renewSoon,
+      };
+      let closeSocket = connect(tokens.access_token, symbols, handlers);
+      openSocket = () => {
+        closeSocket();
+        closeSocket = connect(get().token ?? "", symbols, handlers);
+      };
+      disconnect = () => {
+        clearInterval(timer);
+        closeSocket();
+        waiting = [];
+      };
+    },
+
+    logout() {
+      disconnect();
+      clearTimeout(renewTimer);
+      refreshToken = null;
+      renewing = null;
+      unconfirmed = null;
+      set(loggedOut);
+    },
+
+    selectSymbol: (symbol) => set({ symbol }),
+
+    // Sending the same order again after a lost reply reuses its key, so it cannot fill twice
+    async placeOrder(order) {
+      const request = JSON.stringify(order);
+      const key = unconfirmed?.request === request ? unconfirmed.key : crypto.randomUUID();
+      unconfirmed = { request, key };
+      try {
+        const accepted = await withToken((token) => api.placeOrder(token, order, key));
+        unconfirmed = null;
+        return accepted;
+      } catch (cause) {
+        const refused = cause instanceof RequestError && cause.code !== "INTERNAL_ERROR";
+        if (refused) unconfirmed = null;
+        throw cause;
+      }
+    },
+
+    closePosition(positionId) {
+      const key = crypto.randomUUID();
+      return withToken((token) => api.closePosition(token, positionId, key));
+    },
+  };
+});

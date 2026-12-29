@@ -137,9 +137,85 @@ it("keeps working when the history cannot be loaded", async () => {
   expect(state().candles.EURUSD.length).toBeGreaterThan(0);
 });
 
-it("logs out with a reason when the token is no longer accepted", async () => {
+const unauthorized = () =>
+  new RequestError({ code: "UNAUTHORIZED", message: "", request_id: "" });
+const newTokens = { access_token: "mock-access-token", refresh_token: "second", expires_in: 900 };
+
+it("renews the token a minute before it expires and reconnects with it", async () => {
   const connect = vi.spyOn(mock, "connect");
+  const refresh = vi.spyOn(api, "refresh").mockResolvedValue(newTokens);
+  await login();
+  await vi.advanceTimersByTimeAsync(839_000);
+  expect(refresh).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(refresh.mock.calls).toEqual([["mock-refresh-token"]]);
+  expect(connect).toHaveBeenCalledTimes(2);
+  expect(state()).toMatchObject({ status: "open", notice: "" });
+
+  // Each refresh token is used once
+  await vi.advanceTimersByTimeAsync(840_000);
+  expect(refresh.mock.calls[1]).toEqual(["second"]);
+});
+
+it("refreshes once after a 401 and sends the same order again", async () => {
+  await login();
+  const refresh = vi.spyOn(api, "refresh").mockResolvedValue({ ...newTokens, access_token: "new" });
+  const send = vi.spyOn(api, "placeOrder").mockRejectedValueOnce(unauthorized());
+  const close = vi.spyOn(api, "closePosition").mockRejectedValueOnce(unauthorized());
+  send.mockResolvedValueOnce({ order_id: "ord_1", status: "sent" });
+  close.mockResolvedValueOnce({ order_id: "ord_2", status: "sent" });
+
+  // Both fail together, but must share one refresh
+  await Promise.all([state().placeOrder(buy), state().closePosition("pos_1")]);
+  expect(refresh).toHaveBeenCalledOnce();
+  for (const { calls } of [send.mock, close.mock]) {
+    expect(calls.map((call) => call[0])).toEqual(["mock-access-token", "new"]);
+    expect(calls[1][2]).toBe(calls[0][2]);
+  }
+});
+
+// Two tokens made in the same second for the same user are identical
+it("tries again even when the new token looks the same", async () => {
+  await login();
+  const send = vi.spyOn(api, "placeOrder").mockRejectedValueOnce(unauthorized());
+  await state().placeOrder(buy);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("does not retry a second 401", async () => {
+  await login();
+  vi.spyOn(api, "refresh").mockResolvedValue({ ...newTokens, access_token: "new" });
+  const send = vi.spyOn(api, "placeOrder").mockRejectedValue(unauthorized());
+  await expect(state().placeOrder(buy)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("logs out with a reason when the refresh token is refused", async () => {
+  const connect = vi.spyOn(mock, "connect");
+  vi.spyOn(api, "refresh").mockRejectedValue(unauthorized());
   await login();
   connect.mock.calls[0][2].onExpired();
+  await vi.advanceTimersByTimeAsync(0);
   expect(state()).toMatchObject({ token: null, notice: "Your session has ended. Log in again." });
+});
+
+it("keeps the session and tries again when the server cannot be reached", async () => {
+  await login();
+  const refresh = vi.spyOn(api, "refresh").mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await vi.advanceTimersByTimeAsync(840_000);
+  expect(state().token).not.toBeNull();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(state().status).toBe("open");
+});
+
+it("stays logged out when a refresh finishes after logout", async () => {
+  await login();
+  let finish = (_: typeof newTokens) => {};
+  vi.spyOn(api, "refresh").mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  await vi.advanceTimersByTimeAsync(840_000);
+  state().logout();
+  finish(newTokens);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state()).toMatchObject({ token: null, status: "closed" });
 });

@@ -127,7 +127,7 @@ The server tests need `server/.env`. They use temporary tables and leave the dem
 
 - Stop loss and take profit are saved with the order but do not close a position.
 - Positions are not closed automatically when margin runs out.
-- The terminal does not use the refresh token yet, so it returns to the login screen after 15 minutes.
+- The session is kept in memory, so reloading the terminal asks for a login again.
 - Login attempts are not limited, and the server only listens on this computer.
 - Candles are kept in memory and start again with the server.
 
