@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 use utoipa::OpenApi;
 
-use super::{auth, candles, health, instruments};
+use super::{auth, candles, health, instruments, orders};
 
 #[derive(OpenApi)]
 #[openapi(paths(
@@ -14,19 +14,15 @@ use super::{auth, candles, health, instruments};
     auth::logout,
     candles::list_candles,
     health::get_health,
-    instruments::list_instruments
+    instruments::list_instruments,
+    orders::close_position,
+    orders::get_account,
+    orders::get_order,
+    orders::list_orders,
+    orders::list_positions,
+    orders::place_order
 ))]
 struct ApiDoc;
-
-// Shrinks with every chunk
-const NOT_BUILT_YET: [&str; 6] = [
-    "get /account",
-    "get /orders",
-    "post /orders",
-    "get /orders/{order_id}",
-    "get /positions",
-    "post /positions/{position_id}/close",
-];
 
 fn contract() -> Value {
     serde_json::from_str(include_str!("../../../docs/openapi.json")).unwrap()
@@ -108,11 +104,7 @@ fn operation_shape(doc: &Value, operation: &Value) -> Value {
 
 #[test]
 fn code_and_contract_have_the_same_endpoints() {
-    let mut expected = operations(&contract());
-    for operation in NOT_BUILT_YET {
-        expected.remove(operation);
-    }
-    assert_eq!(operations(&code()), expected);
+    assert_eq!(operations(&code()), operations(&contract()));
 }
 
 #[test]

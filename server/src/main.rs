@@ -8,11 +8,14 @@ mod domain;
 mod error;
 mod lp;
 mod prices;
+mod trading;
 
 use std::error::Error;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::net::TcpListener;
+use tokio::time::sleep;
 
 use crate::api::AppState;
 use crate::api::auth::JwtKeys;
@@ -21,6 +24,7 @@ use crate::domain::types::{Instrument, Symbol};
 use crate::lp::LiquidityProvider;
 use crate::lp::sim::{self, SimulatorLp};
 use crate::prices::Prices;
+use crate::trading::Trading;
 
 #[tokio::main]
 async fn main() {
@@ -45,17 +49,32 @@ async fn run() -> Result<(), Box<dyn Error>> {
         prices.add_history(symbol, sim::history(symbol, 120)).await;
     }
 
-    let lp = SimulatorLp::new();
+    let lp = Arc::new(SimulatorLp::new());
     let (follower, events) = (prices.clone(), lp.events());
     tokio::spawn(async move { follower.follow(events).await });
     lp.connect().await?;
     lp.subscribe(&symbols).await?;
     tracing::info!("Receiving prices from {}", lp.id());
+    // Open positions cannot be valued without a price. The first ones take about a second.
+    while !prices.all_known().await {
+        sleep(Duration::from_millis(50)).await;
+    }
+
+    let trading = Arc::new(Trading::new(
+        db.clone(),
+        prices.clone(),
+        lp.clone(),
+        &instruments,
+    ));
+    let (follower, watcher, events) = (trading.clone(), trading.clone(), lp.events());
+    tokio::spawn(async move { follower.follow(events).await });
+    tokio::spawn(async move { watcher.watch().await });
 
     let state = AppState {
         db,
         jwt: JwtKeys::new(&config.jwt_secret)?,
         prices,
+        trading,
         last_seq: Arc::default(),
     };
 

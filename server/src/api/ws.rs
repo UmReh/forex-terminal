@@ -11,17 +11,20 @@ use jsonwebtoken::get_current_timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
+use tokio::time::{Interval, MissedTickBehavior, interval, sleep, timeout};
+use uuid::Uuid;
 
 use super::AppState;
 use super::auth::Claims;
 use crate::domain::types::{Quote, Symbol, now};
 use crate::error::AppError;
+use crate::trading::{Overview, Update};
 
 const TOKEN_REFUSED: u16 = 4401;
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_RATE_MS: u64 = 250;
 const FASTEST_RATE_MS: u64 = 100;
+const VALUES_RATE: Duration = Duration::from_secs(1);
 const LARGEST_MESSAGE: usize = 16 * 1024;
 
 #[derive(Deserialize)]
@@ -49,10 +52,18 @@ pub async fn connect(upgrade: WebSocketUpgrade, State(state): State<AppState>) -
         .on_upgrade(async move |socket| Client::new(socket, state).run().await)
 }
 
+fn every(gap: Duration) -> Interval {
+    let mut interval = interval(gap);
+    // After a pause, do not catch up with a burst
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    interval
+}
+
 // The connection is gone, so there is nobody left to tell
 struct Disconnected;
 
 struct Client {
+    user_id: Uuid,
     socket: WebSocket,
     state: AppState,
     symbols: Vec<Symbol>,
@@ -63,6 +74,7 @@ struct Client {
 impl Client {
     fn new(socket: WebSocket, state: AppState) -> Self {
         Self {
+            user_id: Uuid::nil(),
             socket,
             state,
             symbols: Vec::new(),
@@ -98,31 +110,31 @@ impl Client {
     }
 
     async fn serve(mut self, claims: Claims) -> Result<(), Disconnected> {
+        self.user_id = claims.sub;
         let mut quotes = self.state.prices.updates();
-        let mut send_quotes = interval(Duration::from_millis(DEFAULT_RATE_MS));
+        let mut updates = self.state.trading.updates();
+        let mut send_quotes = every(Duration::from_millis(DEFAULT_RATE_MS));
+        let mut send_values = every(VALUES_RATE);
         let seconds_left = claims.exp.saturating_sub(get_current_timestamp());
         let expired = sleep(Duration::from_secs(seconds_left));
         tokio::pin!(expired);
 
         loop {
             tokio::select! {
-                message = self.socket.recv() => match message {
-                    Some(Ok(Message::Text(text))) => match self.subscribe(&text).await {
-                        Ok(rate) => {
-                            send_quotes = interval(rate);
-                            send_quotes.set_missed_tick_behavior(MissedTickBehavior::Delay);
-                            self.send_snapshot().await?;
-                        }
-                        Err(error) => self.send("error", error.into_detail().1).await?,
-                    },
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(Disconnected),
-                    Some(Ok(_)) => {}
-                },
-                quote = quotes.recv() => match quote {
-                    Ok(quote) if self.symbols.contains(&quote.symbol) => {
+                message = self.socket.recv() => {
+                    if let Some(rate) = self.on_message(message).await? {
+                        send_quotes = every(rate);
+                    }
+                }
+                Ok(quote) = quotes.recv() => {
+                    if self.symbols.contains(&quote.symbol) {
                         self.waiting.insert(quote.symbol.clone(), quote);
                     }
-                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                }
+                update = updates.recv() => match update {
+                    Ok(update) if update.user_id == self.user_id => self.send_update(update).await?,
+                    Ok(_) => {}
+                    Err(RecvError::Lagged(_)) => self.send_snapshot().await?,
                     Err(RecvError::Closed) => return Ok(()),
                 },
                 _ = send_quotes.tick() => {
@@ -130,11 +142,33 @@ impl Client {
                         self.send("quote", quote).await?;
                     }
                 }
+                _ = send_values.tick() => self.send_values().await?,
                 () = &mut expired => {
                     self.close_refused().await;
                     return Ok(());
                 }
             }
+        }
+    }
+
+    // Returns the new time between quotes after a subscribe
+    async fn on_message(
+        &mut self,
+        message: Option<Result<Message, axum::Error>>,
+    ) -> Result<Option<Duration>, Disconnected> {
+        match message {
+            Some(Ok(Message::Text(text))) => match self.subscribe(&text).await {
+                Ok(rate) => {
+                    self.send_snapshot().await?;
+                    Ok(Some(rate))
+                }
+                Err(error) => {
+                    self.send_error(error).await?;
+                    Ok(None)
+                }
+            },
+            Some(Ok(Message::Close(_)) | Err(_)) | None => Err(Disconnected),
+            Some(Ok(_)) => Ok(None),
         }
     }
 
@@ -162,11 +196,63 @@ impl Client {
         for symbol in &self.symbols {
             quotes.extend(self.state.prices.latest(symbol).await);
         }
-        self.send(
-            "snapshot",
-            json!({ "quotes": quotes, "orders": [], "positions": [] }),
-        )
-        .await
+        let trading = self.state.trading.clone();
+        let loaded = tokio::try_join!(trading.orders(self.user_id), trading.overview(self.user_id));
+        match loaded {
+            Ok((orders, Overview { account, positions })) => {
+                let data = json!({
+                    "quotes": quotes,
+                    "orders": orders,
+                    "positions": positions,
+                    "account": account,
+                });
+                self.send("snapshot", data).await
+            }
+            Err(error) => self.send_error(error).await,
+        }
+    }
+
+    async fn send_update(&mut self, update: Update) -> Result<(), Disconnected> {
+        let Update {
+            order,
+            position,
+            account,
+            ..
+        } = update;
+        let order = json!({
+            "order_id": order.order_id,
+            "status": order.status,
+            "filled_volume": order.filled_volume,
+            "avg_price": order.avg_price,
+        });
+        self.send("order.updated", order).await?;
+        if let Some(position) = position {
+            self.send("position.updated", position).await?;
+        }
+        self.send("account.updated", account).await
+    }
+
+    // shortcut: one database read per client per second, keep positions in memory for many clients
+    async fn send_values(&mut self) -> Result<(), Disconnected> {
+        let Overview { account, positions } = match self.state.trading.overview(self.user_id).await
+        {
+            Ok(overview) => overview,
+            Err(error) => {
+                tracing::error!(?error, "could not value an account");
+                return Ok(());
+            }
+        };
+        if positions.is_empty() {
+            return Ok(());
+        }
+        for position in positions {
+            self.send("position.updated", position).await?;
+        }
+        self.send("account.updated", account).await
+    }
+
+    async fn send_error(&mut self, error: AppError) -> Result<(), Disconnected> {
+        self.send("error", error.into_detail().1).await
     }
 
     async fn send(&mut self, kind: &str, data: impl Serialize) -> Result<(), Disconnected> {

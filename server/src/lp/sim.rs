@@ -29,7 +29,12 @@ struct Price {
 
 enum OrderState {
     Waiting,
-    Filled(Decimal),
+    Filled {
+        volume: Decimal,
+        price: Decimal,
+    },
+    Rejected,
+    #[allow(dead_code)] // Only cancel_order makes these
     Cancelled,
 }
 
@@ -138,7 +143,11 @@ fn report(events: &broadcast::Sender<LpEvent>, id: &ClOrdId, state: &OrderState)
     let id = id.clone();
     match state {
         OrderState::Waiting => {}
-        OrderState::Filled(price) => _ = events.send(LpEvent::Filled { id, price: *price }),
+        OrderState::Filled { volume, price } => {
+            let (volume, price) = (*volume, *price);
+            _ = events.send(LpEvent::Filled { id, volume, price });
+        }
+        OrderState::Rejected => _ = events.send(LpEvent::Rejected { id }),
         OrderState::Cancelled => _ = events.send(LpEvent::Cancelled { id }),
     }
 }
@@ -171,10 +180,20 @@ async fn fill(market: Arc<Mutex<Market>>, events: broadcast::Sender<LpEvent>, or
     };
     if let Some(state @ OrderState::Waiting) = market.orders.get_mut(&order.id) {
         // A buyer pays the ask, a seller gets the bid
-        *state = OrderState::Filled(match order.side {
-            Side::Buy => price.ask,
-            Side::Sell => price.bid,
-        });
+        let (price, limit) = match order.side {
+            Side::Buy => (price.ask, order.limit_price.unwrap_or(Decimal::MAX)),
+            Side::Sell => (price.bid, order.limit_price.unwrap_or(Decimal::ZERO)),
+        };
+        let too_expensive = match order.side {
+            Side::Buy => price > limit,
+            Side::Sell => price < limit,
+        };
+        *state = if too_expensive {
+            OrderState::Rejected
+        } else {
+            let volume = order.volume;
+            OrderState::Filled { volume, price }
+        };
         report(&events, &order.id, state);
     }
 }
@@ -231,6 +250,7 @@ mod tests {
             symbol: "EURUSD".into(),
             side: Side::Buy,
             volume: dec!(0.10),
+            limit_price: None,
         }
     }
 
@@ -277,6 +297,7 @@ mod tests {
             filled,
             LpEvent::Filled {
                 id: "a".into(),
+                volume: dec!(0.10),
                 price: dec!(1.08451)
             }
         );
@@ -304,6 +325,40 @@ mod tests {
             next_result(&mut events).await,
             LpEvent::Cancelled { id: "a".into() }
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn does_not_fill_beyond_the_limit_price() {
+        let lp = connected().await;
+        let mut events = lp.events();
+        let cases = [
+            ("a", Side::Buy, dec!(1.08451), true),
+            ("b", Side::Buy, dec!(1.08450), false),
+            ("c", Side::Sell, dec!(1.08441), true),
+            ("d", Side::Sell, dec!(1.08442), false),
+        ];
+        for (id, side, limit, _) in cases {
+            let limit_price = Some(limit);
+            lp.send_order(&LpOrder {
+                side,
+                limit_price,
+                ..order(id)
+            })
+            .await
+            .unwrap();
+        }
+        // All fill after 300 ms, before the first price change at 400 ms
+        for _ in cases {
+            let (id, filled) = match next_result(&mut events).await {
+                LpEvent::Filled { id, .. } => (id, true),
+                LpEvent::Rejected { id } => (id, false),
+                other => panic!("unexpected {other:?}"),
+            };
+            assert!(
+                cases.iter().any(|case| case.0 == id && case.3 == filled),
+                "{id}"
+            );
+        }
     }
 
     #[tokio::test]

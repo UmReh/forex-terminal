@@ -23,3 +23,14 @@ A liquidity provider sits behind the `LiquidityProvider` trait. The only one tod
 `prices.rs` takes the highest bid and lowest ask among providers that are still quoting, then adds our markup to both sides. It drops quotes that are older than 2 seconds, have a bid at or above the ask, or jump more than 0.5% from the last price. The jump rule only compares with a fresh price. After a pause in the feed the new level is accepted, otherwise a real market gap would block a symbol forever.
 
 Candles are kept in memory. The first 120 are invented at startup, so history changes when the server restarts.
+
+## Orders
+
+- **Saved before sending.** An order is stored as `sent` before it goes to the provider. If the server stops in between, the order is still there to check.
+- **Never sent twice.** After 5 seconds without an answer an order becomes `unknown`. The server then asks the provider what happened, every second, until it knows. It does not send the order again, because the first one may have filled.
+- **Idempotency.** The key is stored with the order in one transaction. The same key and request returns the first order. The same key with a different request is refused.
+- **One lock per account.** Every change locks the account row first. Two orders cannot use the same margin, and a position cannot be closed twice. Orders on their way already count against margin, since a filled order cannot be refused.
+- **Slippage.** `max_slippage_points` becomes a limit price for the provider, which rejects the order if the market moved further.
+- **No stored balance.** The balance is the sum of the `ledger` table. The server's database user may add rows to `ledger` and `audit_log` but not change or delete them. It owns the tables and could give that right back to itself, so this prevents mistakes, not an attacker.
+
+Not built yet: `stop_loss` and `take_profit` are saved but do not close a position, partial fills are refused, and there is no stop-out when margin runs out.

@@ -346,7 +346,7 @@
             "$ref": "#/components/responses/KeyReused"
           },
           "422": {
-            "description": "The account cannot cover the order",
+            "description": "The account cannot cover the order, or there is no current price (PRICE_UNAVAILABLE)",
             "content": {
               "application/json": {
                 "schema": {

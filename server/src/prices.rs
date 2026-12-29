@@ -85,6 +85,17 @@ impl Prices {
         self.markets.read().await.get(symbol)?.latest.clone()
     }
 
+    // For new orders: never trade on a price that may be gone
+    pub async fn fresh(&self, symbol: &str) -> Option<Quote> {
+        let quote = self.latest(symbol).await?;
+        (now() - quote.ts <= self.rules.max_age).then_some(quote)
+    }
+
+    pub async fn all_known(&self) -> bool {
+        let markets = self.markets.read().await;
+        markets.values().all(|market| market.latest.is_some())
+    }
+
     pub async fn candles(&self, symbol: &str, limit: usize) -> Option<Vec<Candle>> {
         let markets = self.markets.read().await;
         let candles = &markets.get(symbol)?.candles;

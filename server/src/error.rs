@@ -7,6 +7,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::domain::money::UnsupportedPair;
+
 #[derive(Debug)]
 pub enum AppError {
     InvalidRequest(String),
@@ -14,6 +16,10 @@ pub enum AppError {
     Unauthorized,
     NotFound,
     MethodNotAllowed,
+    KeyReused,
+    PositionClosed,
+    InsufficientMargin,
+    PriceUnavailable,
     Internal(String),
 }
 
@@ -55,6 +61,26 @@ impl AppError {
                 "METHOD_NOT_ALLOWED",
                 "This path does not support that method".into(),
             ),
+            Self::KeyReused => (
+                StatusCode::CONFLICT,
+                "IDEMPOTENCY_KEY_REUSED",
+                "Idempotency-Key was used for a different request".into(),
+            ),
+            Self::PositionClosed => (
+                StatusCode::CONFLICT,
+                "POSITION_CLOSED",
+                "Position is already closed".into(),
+            ),
+            Self::InsufficientMargin => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "INSUFFICIENT_MARGIN",
+                "Not enough free margin".into(),
+            ),
+            Self::PriceUnavailable => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "PRICE_UNAVAILABLE",
+                "There is no current price for this symbol. Try again shortly.".into(),
+            ),
             Self::Internal(cause) => {
                 // The cause may name tables or hosts, so it goes to the log and not to the client
                 tracing::error!(request_id, cause);
@@ -84,6 +110,12 @@ impl IntoResponse for AppError {
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
         Self::Internal(error.to_string())
+    }
+}
+
+impl From<UnsupportedPair> for AppError {
+    fn from(_: UnsupportedPair) -> Self {
+        Self::Internal("only pairs with USD are supported".into())
     }
 }
 

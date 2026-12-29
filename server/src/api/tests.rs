@@ -10,30 +10,39 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 
 use super::auth::JwtKeys;
+use super::order_tests::FakeLp;
 use super::{AppState, router};
 use crate::db::test_database;
-use crate::domain::types::now;
+use crate::domain::types::{Instrument, now};
 use crate::lp::sim;
 use crate::prices::tests::test_prices;
+use crate::trading::Trading;
 
-fn state_with(db: PgPool) -> AppState {
-    AppState {
-        db,
+async fn state_with(db: PgPool) -> (AppState, Arc<FakeLp>) {
+    let instruments: Vec<Instrument> = sqlx::query_as("SELECT * FROM instruments")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    let (prices, lp) = (Arc::new(test_prices()), Arc::new(FakeLp::default()));
+    let state = AppState {
+        db: db.clone(),
         jwt: JwtKeys::new("a secret used only by these tests").unwrap(),
-        prices: Arc::new(test_prices()),
+        prices: prices.clone(),
+        trading: Arc::new(Trading::new(db, prices, lp.clone(), &instruments)),
         last_seq: Arc::default(),
-    }
+    };
+    (state, lp)
 }
 
-pub async fn test_state() -> AppState {
-    state_with(test_database().await)
+pub async fn test_state() -> (AppState, Arc<FakeLp>) {
+    state_with(test_database().await).await
 }
 
 async fn app() -> Router {
-    router(test_state().await)
+    router(test_state().await.0)
 }
 
-async fn send(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
+pub async fn send(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
     let response = app.clone().oneshot(request).await.unwrap();
     let (parts, body) = response.into_parts();
     let bytes = to_bytes(body, usize::MAX).await.unwrap();
@@ -44,18 +53,18 @@ async fn send(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, V
     )
 }
 
-fn get(path: &str) -> Request<Body> {
+pub fn get(path: &str) -> Request<Body> {
     Request::get(path).body(Body::empty()).unwrap()
 }
 
-fn post(path: &str, body: Value) -> Request<Body> {
+pub fn post(path: &str, body: Value) -> Request<Body> {
     Request::post(path)
         .header("content-type", "application/json")
         .body(Body::from(body.to_string()))
         .unwrap()
 }
 
-fn with_token(mut request: Request<Body>, token: &str) -> Request<Body> {
+pub fn with_token(mut request: Request<Body>, token: &str) -> Request<Body> {
     let value = format!("Bearer {token}").parse().unwrap();
     request.headers_mut().insert("authorization", value);
     request
@@ -88,7 +97,7 @@ async fn refresh(app: &Router, token: &str) -> (StatusCode, Value) {
 #[tokio::test]
 async fn health_checks_the_database() {
     let database = test_database().await;
-    let app = router(state_with(database.clone()));
+    let app = router(state_with(database.clone()).await.0);
     let (status, _, body) = send(&app, get("/api/v1/health")).await;
     assert_eq!((status, body), (StatusCode::OK, json!({ "status": "ok" })));
 
@@ -226,7 +235,7 @@ async fn using_a_refresh_token_twice_ends_every_session() {
 #[tokio::test]
 async fn refresh_tokens_expire_and_are_stored_hashed() {
     let database = test_database().await;
-    let app = router(state_with(database.clone()));
+    let app = router(state_with(database.clone()).await.0);
     let (_, token) = login(&app).await;
 
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM refresh_tokens")
@@ -264,7 +273,7 @@ async fn logout_ends_only_this_session() {
 
 #[tokio::test]
 async fn candles_are_limited_and_checked() {
-    let state = test_state().await;
+    let (state, _) = test_state().await;
     state
         .prices
         .add_history("EURUSD", sim::history("EURUSD", 120))

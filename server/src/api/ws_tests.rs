@@ -9,16 +9,18 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use uuid::Uuid;
 
 use super::tests::{login, test_state};
 use super::{AppState, router};
 use crate::domain::types::now;
+use crate::lp::LpEvent;
 use crate::prices::tests::eurusd;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 async fn start() -> (AppState, String, String) {
-    let state = test_state().await;
+    let (state, _) = test_state().await;
     let (token, _) = login(&router(state.clone())).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/api/v1/ws", listener.local_addr().unwrap());
@@ -135,4 +137,49 @@ async fn explains_bad_messages_and_stays_connected() {
     assert_eq!(receive(&mut socket).await["type"], "error");
     let snapshot = subscribe(&mut socket, json!({ "symbols": ["USDJPY"] })).await;
     assert_eq!(snapshot["type"], "snapshot");
+}
+
+#[tokio::test]
+async fn sends_orders_positions_and_the_account() {
+    let (state, url, token) = start().await;
+    price(&state, dec!(1.08441)).await;
+    let mut socket = log_in(&url, &token).await;
+    let snapshot = subscribe(&mut socket, json!({ "symbols": [] })).await;
+    assert_eq!(snapshot["data"]["account"]["balance"], "10000.00");
+    assert_eq!(snapshot["data"]["orders"], json!([]));
+
+    let user_id = state.jwt.verify(&token).unwrap().sub;
+    let request = json!({ "symbol": "EURUSD", "side": "buy", "type": "market", "volume": "0.10" });
+    let request = serde_json::from_value(request).unwrap();
+    let order = state
+        .trading
+        .place(user_id, Uuid::new_v4(), request)
+        .await
+        .unwrap();
+    let id = order.order_id.to_string();
+    let filled = LpEvent::Filled {
+        id: id.clone(),
+        volume: dec!(0.10),
+        price: dec!(1.08451),
+    };
+    state.trading.apply(filled).await.unwrap();
+
+    let update = receive(&mut socket).await;
+    assert_eq!(update["type"], "order.updated");
+    let expected = json!({
+        "order_id": id, "status": "filled", "filled_volume": "0.10", "avg_price": "1.08452"
+    });
+    assert_eq!(update["data"], expected);
+    let position = receive(&mut socket).await;
+    assert_eq!(position["type"], "position.updated");
+    assert_eq!(position["data"]["unrealized_pnl"], "-1.20"); // The spread
+    let account = receive(&mut socket).await;
+    assert_eq!(account["type"], "account.updated");
+    assert_eq!(account["data"]["equity"], "9998.80");
+
+    // Then new values every second while a position is open
+    price(&state, dec!(1.08601)).await;
+    let position = receive(&mut socket).await;
+    assert_eq!(position["data"]["unrealized_pnl"], "14.80");
+    assert_eq!(receive(&mut socket).await["data"]["equity"], "10014.80");
 }

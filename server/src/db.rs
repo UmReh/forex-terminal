@@ -33,7 +33,7 @@ pub async fn test_database() -> PgPool {
     let url = std::env::var("DATABASE_URL").expect("tests need DATABASE_URL, see .env.example");
     let options = PgConnectOptions::from_str(&url)
         .unwrap()
-        .options([("search_path", "pg_temp")]);
+        .options([("search_path", "pg_temp"), ("synchronous_commit", "off")]);
     // Only the connection that made a temporary table can see it, so keep exactly one
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -42,6 +42,9 @@ pub async fn test_database() -> PgPool {
         .connect_with(options)
         .await
         .unwrap();
-    sqlx::migrate!().run(&pool).await.unwrap();
+    // The lock is for servers sharing tables. Here it would only make tests wait in line.
+    let mut migrator = sqlx::migrate!();
+    migrator.set_locking(false);
+    migrator.run(&pool).await.unwrap();
     pool
 }

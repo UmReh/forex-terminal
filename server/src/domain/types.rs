@@ -6,11 +6,21 @@ use utoipa::ToSchema;
 
 pub type Symbol = String;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Side {
     Buy,
     Sell,
+}
+
+impl Side {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Buy => Self::Sell,
+            Self::Sell => Self::Buy,
+        }
+    }
 }
 
 // rust_decimal turns into a JSON string, as the contract asks
@@ -35,6 +45,16 @@ pub struct Quote {
     pub high: Decimal,
     pub low: Decimal,
     pub ts: DateTime<Utc>,
+}
+
+impl Quote {
+    // A buy pays the ask, a sell gets the bid
+    pub fn price_for(&self, side: Side) -> Decimal {
+        match side {
+            Side::Buy => self.ask,
+            Side::Sell => self.bid,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]

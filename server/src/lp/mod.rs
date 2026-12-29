@@ -17,6 +17,8 @@ pub trait LiquidityProvider: Send + Sync {
     async fn connect(&self) -> Result<(), LpError>;
     async fn subscribe(&self, symbols: &[Symbol]) -> Result<(), LpError>;
     async fn send_order(&self, order: &LpOrder) -> Result<(), LpError>;
+    // Part of the trait, but the API cannot cancel market orders yet
+    #[allow(dead_code)]
     async fn cancel_order(&self, id: &ClOrdId) -> Result<(), LpError>;
     async fn order_status(&self, id: &ClOrdId) -> Result<(), LpError>;
     fn events(&self) -> tokio::sync::broadcast::Receiver<LpEvent>;
@@ -28,6 +30,8 @@ pub struct LpOrder {
     pub symbol: Symbol,
     pub side: Side,
     pub volume: Decimal,
+    // The worst price we accept. Without it, any price will do.
+    pub limit_price: Option<Decimal>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,8 +46,17 @@ pub struct LpQuote {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LpEvent {
     Quote(LpQuote),
-    Filled { id: ClOrdId, price: Decimal },
-    Cancelled { id: ClOrdId },
+    Filled {
+        id: ClOrdId,
+        volume: Decimal,
+        price: Decimal,
+    },
+    Rejected {
+        id: ClOrdId,
+    },
+    Cancelled {
+        id: ClOrdId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
