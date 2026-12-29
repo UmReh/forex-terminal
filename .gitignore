@@ -1,0 +1,7 @@
+PLAN.md
+docs/learning-log.md
+.env*
+!.env.example
+node_modules/
+target/
+dist/
