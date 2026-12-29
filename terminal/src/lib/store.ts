@@ -13,6 +13,8 @@ import type {
   Quote,
   ServerMessage,
 } from "../api/types";
+import { addTick } from "./candles";
+import type { Candle } from "./candles";
 import { pnl } from "./money";
 
 // Arrival time by our own clock, so a wrong clock on either side cannot make prices look stale
@@ -27,6 +29,7 @@ interface State {
   symbol: string;
   orders: Record<string, OrderUpdate>;
   positions: Position[];
+  candles: Record<string, Candle[]>;
 }
 
 interface Actions {
@@ -46,6 +49,7 @@ const loggedOut: State = {
   symbol: "",
   orders: {},
   positions: [],
+  candles: {},
 };
 
 const received = (quote: Quote): LiveQuote => ({ ...quote, receivedAt: Date.now() });
@@ -83,6 +87,10 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
       return {
         quotes: { ...state.quotes, [message.data.symbol]: received(message.data) },
         positions: revalue(state, message.data),
+        candles: {
+          ...state.candles,
+          [message.data.symbol]: addTick(state.candles[message.data.symbol] ?? [], message.data),
+        },
       };
     case "order.updated":
       return { orders: { ...state.orders, [message.data.order_id]: message.data } };

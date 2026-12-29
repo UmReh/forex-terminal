@@ -1,0 +1,93 @@
+import { useEffect, useRef } from "react";
+import { CandlestickSeries, createChart } from "lightweight-charts";
+import type { AutoscaleInfoProvider, ISeriesApi, UTCTimestamp } from "lightweight-charts";
+import type { Candle } from "../lib/candles";
+import { useStore } from "../lib/store";
+
+const up = "#45c08f";
+const down = "#f27474";
+const line = "#2b3a49";
+
+const noCandles: Candle[] = [];
+
+// The chart library only draws JS numbers. These are for pixels, never for calculations.
+const toPoint = (candle: Candle) => ({
+  time: candle.time as UTCTimestamp,
+  open: Number(candle.open),
+  high: Number(candle.high),
+  low: Number(candle.low),
+  close: Number(candle.close),
+});
+
+function newChart(container: HTMLElement) {
+  const chart = createChart(container, {
+    autoSize: true,
+    layout: {
+      background: { color: "transparent" },
+      textColor: "#9fb0c0",
+      fontFamily: "Bahnschrift, system-ui, sans-serif",
+    },
+    grid: { vertLines: { color: line }, horzLines: { color: line } },
+    rightPriceScale: { borderColor: line },
+    timeScale: { borderColor: line, timeVisible: true, secondsVisible: false, barSpacing: 12 },
+  });
+  const colours = { upColor: up, wickUpColor: up, downColor: down, wickDownColor: down };
+  return { chart, series: chart.addSeries(CandlestickSeries, { ...colours, borderVisible: false }) };
+}
+
+export function PriceChart() {
+  const symbol = useStore((state) => state.symbol);
+  const digits = useStore((state) => state.instruments.find((i) => i.symbol === symbol)?.digits);
+  const candles = useStore((state) => state.candles[symbol] ?? noCandles);
+  const positions = useStore((state) => state.positions);
+  const container = useRef<HTMLDivElement>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+
+  useEffect(() => {
+    const { chart, series } = newChart(container.current!);
+    seriesRef.current = series;
+    return () => chart.remove();
+  }, []);
+
+  useEffect(() => {
+    if (digits === undefined) return;
+    const priceFormat = { type: "price" as const, precision: digits, minMove: 10 ** -digits };
+    seriesRef.current?.applyOptions({ priceFormat });
+  }, [digits]);
+
+  useEffect(() => {
+    seriesRef.current?.setData(candles.map(toPoint));
+  }, [candles]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const entries = positions.filter((position) => position.symbol === symbol);
+    const prices = entries.map((position) => Number(position.open_price));
+
+    const lines = entries.map(({ side, volume }, index) =>
+      series.createPriceLine({
+        price: prices[index],
+        color: side === "buy" ? up : down,
+        title: `${side === "buy" ? "Buy" : "Sell"} ${volume}`,
+      }),
+    );
+    // The chart fits itself to the candles only, which would leave entry lines out of view
+    const fitEntriesToo: AutoscaleInfoProvider = (fitCandles) => {
+      const range = fitCandles()?.priceRange;
+      if (!range) return null;
+      const minValue = Math.min(range.minValue, ...prices);
+      const maxValue = Math.max(range.maxValue, ...prices);
+      return { priceRange: { minValue, maxValue } };
+    };
+    series.applyOptions({ autoscaleInfoProvider: fitEntriesToo });
+    return () => lines.forEach((entry) => series.removePriceLine(entry));
+  }, [positions, symbol]);
+
+  return (
+    <section className="chart">
+      <h2>{symbol} chart, 1 minute, UTC</h2>
+      <div ref={container} />
+    </section>
+  );
+}

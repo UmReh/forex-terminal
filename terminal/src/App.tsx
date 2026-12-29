@@ -3,20 +3,18 @@ import { MarketWatch } from "./components/MarketWatch";
 import { Navbar } from "./components/Navbar";
 import { OrderTicket } from "./components/OrderTicket";
 import { Positions } from "./components/Positions";
+import { PriceChart } from "./components/PriceChart";
 import { useStore } from "./lib/store";
 
 function App() {
   const token = useStore((state) => state.token);
-  const symbol = useStore((state) => state.symbol);
   if (!token) return <Login />;
 
   return (
     <div className="terminal">
       <Navbar />
       <MarketWatch />
-      <section className="chart">
-        <h2>{symbol} chart</h2>
-      </section>
+      <PriceChart />
       <OrderTicket />
       <Positions />
     </div>

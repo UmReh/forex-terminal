@@ -135,8 +135,12 @@ button:disabled {
   grid-area: market-watch;
 }
 
-.chart {
+.terminal .chart {
+  display: grid;
   grid-area: chart;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+  overflow: hidden;
 }
 
 .order {
