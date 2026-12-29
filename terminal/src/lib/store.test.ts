@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../api/api";
+import { RequestError } from "../api/types";
+import type { OrderRequest } from "../api/types";
 import { useStore } from "./store";
 
 const state = () => useStore.getState();
+const buy: OrderRequest = { symbol: "EURUSD", side: "buy", type: "market", volume: "0.10" };
+
+async function login() {
+  await state().login("demo@example.com", "demo-password");
+  vi.advanceTimersByTime(1);
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -10,6 +19,7 @@ beforeEach(() => {
 afterEach(() => {
   state().logout();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it("logs in, connects and loads the account", async () => {
@@ -40,4 +50,45 @@ it("clears everything on logout", async () => {
   vi.advanceTimersByTime(1);
   state().logout();
   expect(state()).toMatchObject({ token: null, status: "closed", account: null, quotes: {} });
+});
+
+it("opens a position, moves its P&L with each quote, and removes it on close", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5); // price stands still
+  await login();
+  const { order_id } = await state().placeOrder(buy);
+  vi.advanceTimersByTime(300);
+  expect(state().orders[order_id].status).toBe("filled");
+
+  const [position] = state().positions;
+  vi.mocked(Math.random).mockReturnValue(0.99); // +3 points a tick
+  vi.advanceTimersByTime(250);
+  // 3 points x 10,000 EUR = 0.30 USD
+  expect(Number(state().positions[0].unrealized_pnl) - Number(position.unrealized_pnl)).toBeCloseTo(0.3);
+
+  await state().closePosition(position.position_id);
+  vi.advanceTimersByTime(300);
+  expect(state().positions).toEqual([]);
+});
+
+it("reuses the key when the reply was lost, and only then", async () => {
+  await login();
+  const send = vi.spyOn(api, "placeOrder");
+  const keys = () => send.mock.calls.map((call) => call[2]);
+
+  send.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await expect(state().placeOrder(buy)).rejects.toThrow();
+  await state().placeOrder(buy); // retry of the lost order
+  await state().placeOrder(buy); // a new order that happens to look the same
+  expect(keys()[1]).toBe(keys()[0]);
+  expect(keys()[2]).not.toBe(keys()[1]);
+});
+
+it("uses a new key after the server refused an order", async () => {
+  await login();
+  const send = vi.spyOn(api, "placeOrder");
+  const refused = { code: "INSUFFICIENT_MARGIN", message: "", request_id: "" };
+  send.mockRejectedValueOnce(new RequestError(refused));
+  await expect(state().placeOrder(buy)).rejects.toThrow();
+  await state().placeOrder(buy);
+  expect(send.mock.calls[1][2]).not.toBe(send.mock.calls[0][2]);
 });

@@ -1,6 +1,8 @@
 import { Login } from "./components/Login";
 import { MarketWatch } from "./components/MarketWatch";
 import { Navbar } from "./components/Navbar";
+import { OrderTicket } from "./components/OrderTicket";
+import { Positions } from "./components/Positions";
 import { useStore } from "./lib/store";
 
 function App() {
@@ -15,12 +17,8 @@ function App() {
       <section className="chart">
         <h2>{symbol} chart</h2>
       </section>
-      <section className="order">
-        <h2>New order</h2>
-      </section>
-      <section className="positions">
-        <h2>Positions</h2>
-      </section>
+      <OrderTicket />
+      <Positions />
     </div>
   );
 }

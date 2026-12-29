@@ -104,7 +104,8 @@ button:disabled {
   font-size: 24px;
 }
 
-.login label {
+.login label,
+.order label {
   display: grid;
   gap: 4px;
 }
@@ -283,4 +284,79 @@ td:first-child {
     background: #f2747440;
     color: var(--down);
   }
+}
+
+/* Order ticket */
+
+.order form {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.order input {
+  width: 100%;
+}
+
+.order fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.order legend {
+  padding: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.buy[aria-pressed="true"],
+.send.buy {
+  border-color: var(--up);
+  background: var(--up);
+  color: var(--back);
+  font-weight: 600;
+}
+
+.sell[aria-pressed="true"],
+.send.sell {
+  border-color: var(--down);
+  background: var(--down);
+  color: var(--back);
+  font-weight: 600;
+}
+
+.margin {
+  display: flex;
+  justify-content: space-between;
+}
+
+.warning {
+  color: var(--warn);
+}
+
+/* Positions */
+
+.gain {
+  color: var(--up);
+}
+
+.loss {
+  color: var(--down);
+}
+
+.positions td button {
+  padding: 2px 10px;
+}
+
+.positions tfoot td {
+  font-weight: 600;
 }

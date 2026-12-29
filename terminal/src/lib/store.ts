@@ -2,7 +2,18 @@ import { create } from "zustand";
 import { api } from "../api/api";
 import { connect } from "../api/socket";
 import type { SocketStatus } from "../api/socket";
-import type { Account, Instrument, Quote, ServerMessage } from "../api/types";
+import { RequestError } from "../api/types";
+import type {
+  Account,
+  Instrument,
+  OrderAccepted,
+  OrderRequest,
+  OrderUpdate,
+  Position,
+  Quote,
+  ServerMessage,
+} from "../api/types";
+import { pnl } from "./money";
 
 // Arrival time by our own clock, so a wrong clock on either side cannot make prices look stale
 export type LiveQuote = Quote & { receivedAt: number };
@@ -14,12 +25,16 @@ interface State {
   instruments: Instrument[];
   quotes: Record<string, LiveQuote>;
   symbol: string;
+  orders: Record<string, OrderUpdate>;
+  positions: Position[];
 }
 
 interface Actions {
   login(email: string, password: string): Promise<void>;
   logout(): void;
   selectSymbol(symbol: string): void;
+  placeOrder(order: OrderRequest): Promise<OrderAccepted>;
+  closePosition(positionId: string): Promise<OrderAccepted>;
 }
 
 const loggedOut: State = {
@@ -29,9 +44,30 @@ const loggedOut: State = {
   instruments: [],
   quotes: {},
   symbol: "",
+  orders: {},
+  positions: [],
 };
 
 const received = (quote: Quote): LiveQuote => ({ ...quote, receivedAt: Date.now() });
+
+// Keeps P&L moving between server updates. The next position.updated replaces it.
+function revalue(state: State, quote: Quote): Position[] {
+  const instrument = state.instruments.find(({ symbol }) => symbol === quote.symbol);
+  return state.positions.map((position) => {
+    if (!instrument || position.symbol !== quote.symbol) return position;
+    const { side, volume, open_price } = position;
+    const current_price = side === "buy" ? quote.bid : quote.ask;
+    const unrealized_pnl = pnl(instrument, side, volume, open_price, current_price);
+    return { ...position, current_price, unrealized_pnl };
+  });
+}
+
+function updatePosition(positions: Position[], changed: Position): Position[] {
+  const isChanged = ({ position_id }: Position) => position_id === changed.position_id;
+  if (changed.status === "closed") return positions.filter((position) => !isChanged(position));
+  if (!positions.some(isChanged)) return [...positions, changed];
+  return positions.map((position) => (isChanged(position) ? changed : position));
+}
 
 // Returns only the parts of the state that the message changes
 function applyMessage(state: State, message: ServerMessage): Partial<State> {
@@ -40,9 +76,18 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
       return {
         account: message.data.account,
         quotes: Object.fromEntries(message.data.quotes.map((q) => [q.symbol, received(q)])),
+        orders: Object.fromEntries(message.data.orders.map((o) => [o.order_id, o])),
+        positions: message.data.positions,
       };
     case "quote":
-      return { quotes: { ...state.quotes, [message.data.symbol]: received(message.data) } };
+      return {
+        quotes: { ...state.quotes, [message.data.symbol]: received(message.data) },
+        positions: revalue(state, message.data),
+      };
+    case "order.updated":
+      return { orders: { ...state.orders, [message.data.order_id]: message.data } };
+    case "position.updated":
+      return { positions: updatePosition(state.positions, message.data) };
     case "account.updated":
       return { account: message.data };
     default:
@@ -51,8 +96,10 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
 }
 
 let disconnect = () => {};
+// An order we sent without learning whether the server got it
+let unconfirmed: { request: string; key: string } | null = null;
 
-export const useStore = create<State & Actions>((set) => ({
+export const useStore = create<State & Actions>((set, get) => ({
   ...loggedOut,
 
   async login(email, password) {
@@ -69,8 +116,28 @@ export const useStore = create<State & Actions>((set) => ({
 
   logout() {
     disconnect();
+    unconfirmed = null;
     set(loggedOut);
   },
 
   selectSymbol: (symbol) => set({ symbol }),
+
+  // Sending the same order again after a lost reply reuses its key, so it cannot fill twice
+  async placeOrder(order) {
+    const request = JSON.stringify(order);
+    const key = unconfirmed?.request === request ? unconfirmed.key : crypto.randomUUID();
+    unconfirmed = { request, key };
+    try {
+      const accepted = await api.placeOrder(get().token ?? "", order, key);
+      unconfirmed = null;
+      return accepted;
+    } catch (cause) {
+      const refused = cause instanceof RequestError && cause.code !== "INTERNAL_ERROR";
+      if (refused) unconfirmed = null;
+      throw cause;
+    }
+  },
+
+  closePosition: (positionId) =>
+    api.closePosition(get().token ?? "", positionId, crypto.randomUUID()),
 }));
