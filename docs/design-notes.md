@@ -11,3 +11,7 @@ After a dropped connection the terminal retries after 1, 2, 4 and up to 30 secon
 ## One server crate, split into modules
 
 The assignment suggests several crates. The server is one crate whose modules follow the same lines: `domain`, `lp`, `prices` and `api`. One crate is quicker to build and easier to follow at this size. The modules can become crates later, because `domain` and `lp` do not depend on `api`.
+
+## Sessions use two tokens
+
+The access token is a JWT that lasts 15 minutes. The server checks it without asking the database, so it cannot be taken back early, which is why it is short. The refresh token lasts 30 days, works once, and is stored only as a hash. If a used one comes back, someone probably copied it, so the server ends all of that user's sessions.

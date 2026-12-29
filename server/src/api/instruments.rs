@@ -4,6 +4,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use super::AppState;
+use super::auth::AuthUser;
 use crate::domain::types::Instrument;
 use crate::error::{AppError, ErrorBody};
 
@@ -18,6 +19,7 @@ pub struct InstrumentList {
     (status = 500, body = ErrorBody),
 ))]
 pub async fn list_instruments(
+    _user: AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<InstrumentList>, AppError> {
     let instruments = sqlx::query_as("SELECT * FROM instruments ORDER BY symbol")

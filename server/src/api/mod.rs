@@ -1,3 +1,4 @@
+pub mod auth;
 #[cfg(test)]
 mod contract_test;
 mod health;
@@ -8,10 +9,11 @@ mod tests;
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName};
 use axum::http::{HeaderValue, Method};
-use axum::routing::get;
+use axum::routing::{get, post};
 use sqlx::PgPool;
 use tower_http::cors::CorsLayer;
 
+use self::auth::JwtKeys;
 use crate::error::AppError;
 
 // The terminal in a browser, then the desktop app on Windows and on macOS/Linux
@@ -24,10 +26,14 @@ const ALLOWED_ORIGINS: [HeaderValue; 3] = [
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    pub jwt: JwtKeys,
 }
 
 pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
+        .route("/auth/login", post(auth::login))
+        .route("/auth/refresh", post(auth::refresh))
+        .route("/auth/logout", post(auth::logout))
         .route("/health", get(health::get_health))
         .route("/instruments", get(instruments::list_instruments));
 

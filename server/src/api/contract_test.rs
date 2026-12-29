@@ -5,17 +5,20 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 use utoipa::OpenApi;
 
-use super::{health, instruments};
+use super::{auth, health, instruments};
 
 #[derive(OpenApi)]
-#[openapi(paths(health::get_health, instruments::list_instruments))]
+#[openapi(paths(
+    auth::login,
+    auth::refresh,
+    auth::logout,
+    health::get_health,
+    instruments::list_instruments
+))]
 struct ApiDoc;
 
 // Shrinks with every chunk
-const NOT_BUILT_YET: [&str; 10] = [
-    "post /auth/login",
-    "post /auth/refresh",
-    "post /auth/logout",
+const NOT_BUILT_YET: [&str; 7] = [
     "get /account",
     "get /candles",
     "get /orders",
