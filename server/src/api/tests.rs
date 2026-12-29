@@ -1,5 +1,7 @@
 // Runs requests through the real router. Needs the database from server/.env.
 
+use std::sync::Arc;
+
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
@@ -10,16 +12,25 @@ use tower::ServiceExt;
 use super::auth::JwtKeys;
 use super::{AppState, router};
 use crate::db::test_database;
+use crate::domain::types::now;
+use crate::lp::sim;
+use crate::prices::tests::test_prices;
 
-fn app_with(db: PgPool) -> Router {
-    router(AppState {
+fn state_with(db: PgPool) -> AppState {
+    AppState {
         db,
         jwt: JwtKeys::new("a secret used only by these tests").unwrap(),
-    })
+        prices: Arc::new(test_prices()),
+        last_seq: Arc::default(),
+    }
+}
+
+pub async fn test_state() -> AppState {
+    state_with(test_database().await)
 }
 
 async fn app() -> Router {
-    app_with(test_database().await)
+    router(test_state().await)
 }
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
@@ -60,7 +71,7 @@ fn both_tokens(body: &Value) -> (String, String) {
     (text("access_token"), text("refresh_token"))
 }
 
-async fn login(app: &Router) -> (String, String) {
+pub async fn login(app: &Router) -> (String, String) {
     let body = json!({ "email": "Demo@Example.com", "password": "demo-password" });
     let (status, _, body) = send(app, post("/api/v1/auth/login", body)).await;
     assert_eq!(status, StatusCode::OK);
@@ -77,7 +88,7 @@ async fn refresh(app: &Router, token: &str) -> (StatusCode, Value) {
 #[tokio::test]
 async fn health_checks_the_database() {
     let database = test_database().await;
-    let app = app_with(database.clone());
+    let app = router(state_with(database.clone()));
     let (status, _, body) = send(&app, get("/api/v1/health")).await;
     assert_eq!((status, body), (StatusCode::OK, json!({ "status": "ok" })));
 
@@ -215,7 +226,7 @@ async fn using_a_refresh_token_twice_ends_every_session() {
 #[tokio::test]
 async fn refresh_tokens_expire_and_are_stored_hashed() {
     let database = test_database().await;
-    let app = app_with(database.clone());
+    let app = router(state_with(database.clone()));
     let (_, token) = login(&app).await;
 
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token_hash FROM refresh_tokens")
@@ -249,4 +260,41 @@ async fn logout_ends_only_this_session() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(refresh(&app, &other_device).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn candles_are_limited_and_checked() {
+    let state = test_state().await;
+    state
+        .prices
+        .add_history("EURUSD", sim::history("EURUSD", 120))
+        .await;
+    let app = router(state);
+    let (token, _) = login(&app).await;
+    let candles = async |query: &str| {
+        let request = get(&format!("/api/v1/candles?{query}"));
+        send(&app, with_token(request, &token)).await
+    };
+
+    let (status, _, body) = candles("symbol=EURUSD&timeframe=M1&limit=2").await;
+    assert_eq!(status, StatusCode::OK);
+    let last = &body["candles"][1];
+    assert_eq!(body["candles"].as_array().unwrap().len(), 2);
+    assert_eq!(last["close"], "1.08440"); // The simulator's 1.08441 minus our markup
+    assert!(last["time"].as_str().unwrap() <= now().to_rfc3339().as_str());
+
+    let (_, _, body) = candles("symbol=EURUSD&timeframe=M1").await;
+    assert_eq!(body["candles"].as_array().unwrap().len(), 120);
+
+    for query in [
+        "symbol=XAUUSD&timeframe=M1",
+        "symbol=EURUSD&timeframe=M5",
+        "symbol=EURUSD&timeframe=M1&limit=0",
+        "symbol=EURUSD&timeframe=M1&limit=1001",
+        "timeframe=M1",
+    ] {
+        let (status, _, body) = candles(query).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(body["error"]["code"], "INVALID_REQUEST");
+    }
 }

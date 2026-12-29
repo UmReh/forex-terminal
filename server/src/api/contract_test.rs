@@ -5,22 +5,22 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 use utoipa::OpenApi;
 
-use super::{auth, health, instruments};
+use super::{auth, candles, health, instruments};
 
 #[derive(OpenApi)]
 #[openapi(paths(
     auth::login,
     auth::refresh,
     auth::logout,
+    candles::list_candles,
     health::get_health,
     instruments::list_instruments
 ))]
 struct ApiDoc;
 
 // Shrinks with every chunk
-const NOT_BUILT_YET: [&str; 7] = [
+const NOT_BUILT_YET: [&str; 6] = [
     "get /account",
-    "get /candles",
     "get /orders",
     "post /orders",
     "get /orders/{order_id}",
@@ -49,7 +49,7 @@ fn operations(doc: &Value) -> BTreeSet<String> {
 // Follows $ref and keeps only what changes the shape: types, fields, required and enum values
 fn shape(doc: &Value, value: &Value) -> Value {
     if let Some(reference) = value["$ref"].as_str() {
-        return shape(doc, doc.pointer(&reference[1..]).unwrap());
+        return shape(doc, doc.pointer(&reference[1..]).expect(reference));
     }
     let mut kept = Map::new();
     if let Some(kind) = value.get("type") {

@@ -1,10 +1,17 @@
 pub mod auth;
+mod candles;
 #[cfg(test)]
 mod contract_test;
 mod health;
 mod instruments;
 #[cfg(test)]
 mod tests;
+mod ws;
+#[cfg(test)]
+mod ws_tests;
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use axum::Router;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName};
@@ -15,6 +22,7 @@ use tower_http::cors::CorsLayer;
 
 use self::auth::JwtKeys;
 use crate::error::AppError;
+use crate::prices::Prices;
 
 // The terminal in a browser, then the desktop app on Windows and on macOS/Linux
 const ALLOWED_ORIGINS: [HeaderValue; 3] = [
@@ -27,6 +35,9 @@ const ALLOWED_ORIGINS: [HeaderValue; 3] = [
 pub struct AppState {
     pub db: PgPool,
     pub jwt: JwtKeys,
+    pub prices: Arc<Prices>,
+    // Number of the last WebSocket message
+    pub last_seq: Arc<AtomicU64>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -34,8 +45,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/logout", post(auth::logout))
+        .route("/candles", get(candles::list_candles))
         .route("/health", get(health::get_health))
-        .route("/instruments", get(instruments::list_instruments));
+        .route("/instruments", get(instruments::list_instruments))
+        .route("/ws", get(ws::connect));
 
     Router::new()
         .nest("/api/v1", v1)

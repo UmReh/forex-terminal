@@ -1,10 +1,20 @@
+use chrono::{DateTime, SubsecRound, TimeDelta, Utc};
 use rust_decimal::Decimal;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use utoipa::ToSchema;
 
+pub type Symbol = String;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Buy,
+    Sell,
+}
+
 // rust_decimal turns into a JSON string, as the contract asks
-#[derive(Serialize, FromRow, ToSchema)]
+#[derive(Clone, Debug, Serialize, FromRow, ToSchema)]
 pub struct Instrument {
     pub symbol: String,
     pub base_currency: String,
@@ -14,4 +24,33 @@ pub struct Instrument {
     pub min_volume: Decimal,
     pub max_volume: Decimal,
     pub volume_step: Decimal,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Quote {
+    pub symbol: Symbol,
+    pub bid: Decimal,
+    pub ask: Decimal,
+    pub spread_points: i64,
+    pub high: Decimal,
+    pub low: Decimal,
+    pub ts: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]
+pub struct Candle {
+    pub time: DateTime<Utc>,
+    pub open: Decimal,
+    pub high: Decimal,
+    pub low: Decimal,
+    pub close: Decimal,
+}
+
+// Whole milliseconds, the precision the API uses
+pub fn now() -> DateTime<Utc> {
+    Utc::now().trunc_subsecs(3)
+}
+
+pub fn start_of_minute(time: DateTime<Utc>) -> DateTime<Utc> {
+    time - TimeDelta::milliseconds(time.timestamp_millis().rem_euclid(60_000))
 }

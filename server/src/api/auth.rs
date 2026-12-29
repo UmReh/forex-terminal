@@ -39,9 +39,9 @@ pub struct Tokens {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Claims {
-    sub: Uuid,
-    exp: u64,
+pub struct Claims {
+    pub sub: Uuid,
+    pub exp: u64,
 }
 
 #[derive(Clone)]
@@ -63,14 +63,14 @@ impl JwtKeys {
             .map_err(|error| AppError::Internal(error.to_string()))
     }
 
-    fn verify(&self, token: &str) -> Result<Uuid, AppError> {
+    pub fn verify(&self, token: &str) -> Result<Claims, AppError> {
         let rules = Validation {
             // The default accepts tokens for a minute after they expire
             leeway: 0,
             ..Validation::default()
         };
         jsonwebtoken::decode::<Claims>(token, &self.decoding, &rules)
-            .map(|token| token.claims.sub)
+            .map(|token| token.claims)
             .map_err(|_| AppError::Unauthorized)
     }
 }
@@ -89,7 +89,7 @@ impl FromRequestParts<AppState> for AuthUser {
         let token = header
             .and_then(|value| value.strip_prefix("Bearer "))
             .ok_or(AppError::Unauthorized)?;
-        state.jwt.verify(token).map(AuthUser)
+        state.jwt.verify(token).map(|claims| AuthUser(claims.sub))
     }
 }
 
@@ -243,7 +243,7 @@ mod tests {
         let token = |keys: &JwtKeys, exp| keys.sign(&Claims { sub, exp }).unwrap();
         let now = get_current_timestamp();
 
-        assert_eq!(keys.verify(&token(&keys, now + 60)).unwrap(), sub);
+        assert_eq!(keys.verify(&token(&keys, now + 60)).unwrap().sub, sub);
         assert!(keys.verify(&token(&keys, now - 1)).is_err());
         assert!(keys.verify(&token(&other_keys, now + 60)).is_err());
         assert!(keys.verify("not a token").is_err());

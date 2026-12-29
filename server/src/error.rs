@@ -1,6 +1,6 @@
 use axum::Json;
-use axum::extract::FromRequest;
-use axum::extract::rejection::JsonRejection;
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{FromRequest, FromRequestParts, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -24,14 +24,18 @@ pub struct ErrorBody {
 }
 
 #[derive(Serialize, ToSchema)]
-struct ErrorDetail {
+pub struct ErrorDetail {
     code: &'static str,
     message: String,
     request_id: String,
 }
 
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
+impl AppError {
+    pub fn unknown_symbol(symbol: &str) -> Self {
+        Self::InvalidRequest(format!("Unknown symbol {symbol}"))
+    }
+
+    pub fn into_detail(self) -> (StatusCode, ErrorDetail) {
         let request_id = format!("req_{}", Uuid::new_v4().simple());
         let (status, code, message) = match self {
             Self::InvalidRequest(problem) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST", problem),
@@ -61,11 +65,18 @@ impl IntoResponse for AppError {
                 )
             }
         };
-        let error = ErrorDetail {
+        let detail = ErrorDetail {
             code,
             message,
             request_id,
         };
+        (status, detail)
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, error) = self.into_detail();
         (status, Json(ErrorBody { error })).into_response()
     }
 }
@@ -76,13 +87,23 @@ impl From<sqlx::Error> for AppError {
     }
 }
 
-// Json, but a bad body is reported in our error format
+// Json and Query, but a bad request is reported in our error format
 #[derive(FromRequest)]
 #[from_request(via(Json), rejection(AppError))]
 pub struct ApiJson<T>(pub T);
 
+#[derive(FromRequestParts)]
+#[from_request(via(Query), rejection(AppError))]
+pub struct ApiQuery<T>(pub T);
+
 impl From<JsonRejection> for AppError {
     fn from(rejection: JsonRejection) -> Self {
+        Self::InvalidRequest(rejection.body_text())
+    }
+}
+
+impl From<QueryRejection> for AppError {
+    fn from(rejection: QueryRejection) -> Self {
         Self::InvalidRequest(rejection.body_text())
     }
 }

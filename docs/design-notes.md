@@ -15,3 +15,11 @@ The assignment suggests several crates. The server is one crate whose modules fo
 ## Sessions use two tokens
 
 The access token is a JWT that lasts 15 minutes. The server checks it without asking the database, so it cannot be taken back early, which is why it is short. The refresh token lasts 30 days, works once, and is stored only as a hash. If a used one comes back, someone probably copied it, so the server ends all of that user's sessions.
+
+## Prices
+
+A liquidity provider sits behind the `LiquidityProvider` trait. The only one today is a simulator, which invents prices and never contacts a market. A real provider would be a second implementation of the trait, with no change to the rest of the server.
+
+`prices.rs` takes the highest bid and lowest ask among providers that are still quoting, then adds our markup to both sides. It drops quotes that are older than 2 seconds, have a bid at or above the ask, or jump more than 0.5% from the last price. The jump rule only compares with a fresh price. After a pause in the feed the new level is accepted, otherwise a real market gap would block a symbol forever.
+
+Candles are kept in memory. The first 120 are invented at startup, so history changes when the server restarts.

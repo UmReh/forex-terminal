@@ -1,9 +1,16 @@
 use std::env;
+use std::str::FromStr;
+
+use chrono::TimeDelta;
+use rust_decimal::dec;
+
+use crate::prices::Rules;
 
 pub struct Config {
     pub database_url: String,
     pub port: u16,
     pub jwt_secret: String,
+    pub price_rules: Rules,
 }
 
 impl Config {
@@ -21,6 +28,11 @@ impl Config {
                 .parse()
                 .map_err(|_| "PORT must be a number from 0 to 65535")?,
             jwt_secret,
+            price_rules: Rules {
+                markup_points: optional("MARKUP_POINTS", 1)?,
+                max_age: TimeDelta::milliseconds(optional("MAX_QUOTE_AGE_MS", 2000)?),
+                max_jump_percent: optional("MAX_JUMP_PERCENT", dec!(0.5))?,
+            },
         })
     }
 }
@@ -28,4 +40,13 @@ impl Config {
 fn required(name: &str) -> Result<String, String> {
     env::var(name)
         .map_err(|_| format!("{name} is not set. Copy .env.example to .env and fill it in."))
+}
+
+fn optional<T: FromStr>(name: &str, default: T) -> Result<T, String> {
+    match env::var(name) {
+        Ok(text) => text
+            .parse()
+            .map_err(|_| format!("{name} has an invalid value")),
+        Err(_) => Ok(default),
+    }
 }
