@@ -7,3 +7,7 @@ Each filled order opens its own position. A sell does not reduce an existing buy
 ## Reconnecting uses a snapshot, not a replay
 
 After a dropped connection the terminal retries after 1, 2, 4 and up to 30 seconds. It sends the last `seq` it saw, and the server answers with a full snapshot. A snapshot is simpler than a replay and cannot leave a gap. The terminal also reloads candle history, because the snapshot only holds current prices.
+
+## One server crate, split into modules
+
+The assignment suggests several crates. The server is one crate whose modules follow the same lines: `domain`, `lp`, `prices` and `api`. One crate is quicker to build and easier to follow at this size. The modules can become crates later, because `domain` and `lp` do not depend on `api`.

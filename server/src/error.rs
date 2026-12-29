@@ -1,0 +1,61 @@
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+#[derive(Debug)]
+pub enum AppError {
+    NotFound,
+    MethodNotAllowed,
+    Internal(String),
+}
+
+#[derive(Serialize, ToSchema)]
+#[schema(as = Error)]
+pub struct ErrorBody {
+    error: ErrorDetail,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ErrorDetail {
+    code: &'static str,
+    message: String,
+    request_id: String,
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let request_id = format!("req_{}", Uuid::new_v4().simple());
+        let (status, code, message) = match self {
+            Self::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND", "Not found".into()),
+            Self::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "METHOD_NOT_ALLOWED",
+                "This path does not support that method".into(),
+            ),
+            Self::Internal(cause) => {
+                // The cause may name tables or hosts, so it goes to the log and not to the client
+                tracing::error!(request_id, cause);
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "INTERNAL_ERROR",
+                    "Something went wrong".into(),
+                )
+            }
+        };
+        let error = ErrorDetail {
+            code,
+            message,
+            request_id,
+        };
+        (status, Json(ErrorBody { error })).into_response()
+    }
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Internal(error.to_string())
+    }
+}
