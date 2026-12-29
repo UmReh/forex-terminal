@@ -1,19 +1,19 @@
 import { Login } from "./components/Login";
+import { MarketWatch } from "./components/MarketWatch";
 import { Navbar } from "./components/Navbar";
 import { useStore } from "./lib/store";
 
 function App() {
   const token = useStore((state) => state.token);
+  const symbol = useStore((state) => state.symbol);
   if (!token) return <Login />;
 
   return (
     <div className="terminal">
       <Navbar />
-      <section className="market-watch">
-        <h2>Market watch</h2>
-      </section>
+      <MarketWatch />
       <section className="chart">
-        <h2>Chart</h2>
+        <h2>{symbol} chart</h2>
       </section>
       <section className="order">
         <h2>New order</h2>

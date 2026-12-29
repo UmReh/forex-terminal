@@ -191,3 +191,96 @@ button:disabled {
 .status.open::before {
   background: var(--up);
 }
+
+/* Market watch */
+
+table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+.market-watch tbody tr {
+  cursor: pointer;
+}
+
+.market-watch tbody tr:hover,
+.market-watch .selected {
+  background: var(--back);
+}
+
+.market-watch .selected {
+  box-shadow: inset 3px 0 var(--text);
+}
+
+.market-watch td button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+
+.range {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stale .price,
+.stale .range {
+  opacity: 0.45;
+}
+
+.stale-label {
+  display: block;
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.price {
+  padding: 2px 3px;
+  border-radius: 3px;
+}
+
+.price b {
+  font-size: 20px;
+}
+
+.price.up {
+  animation: flash-up 600ms ease-out;
+}
+
+.price.down {
+  animation: flash-down 600ms ease-out;
+}
+
+@keyframes flash-up {
+  from {
+    background: #45c08f40;
+    color: var(--up);
+  }
+}
+
+@keyframes flash-down {
+  from {
+    background: #f2747440;
+    color: var(--down);
+  }
+}
