@@ -1,5 +1,13 @@
 # Design notes
 
+## The API comes first
+
+The contract in `openapi.json` and `websocket.md` was written before the server. The terminal has no private route into the server, and the `place-trade` scripts use the same API. A mobile app could do the same without server changes. A test compares the server's code with `openapi.json`, so the two cannot drift apart.
+
+## Money is never a float
+
+Prices, volumes and money are decimal strings in the API, `rust_decimal` in the server, `NUMERIC` in the database and `decimal.js` in the terminal. The server refuses a volume sent as a JSON number. The P&L and margin tests in the server and the terminal expect the same numbers.
+
 ## Positions use hedging mode
 
 Each filled order opens its own position. A sell does not reduce an existing buy on the same symbol; both stay open until each is closed with `POST /positions/{id}/close`. This keeps every position tied to one opening price, so its P&L is easy to follow. The alternative, netting, keeps one combined position per symbol.
@@ -34,3 +42,18 @@ Candles are kept in memory. The first 120 are invented at startup, so history ch
 - **No stored balance.** The balance is the sum of the `ledger` table. The server's database user may add rows to `ledger` and `audit_log` but not change or delete them. It owns the tables and could give that right back to itself, so this prevents mistakes, not an attacker.
 
 Not built yet: `stop_loss` and `take_profit` are saved but do not close a position, partial fills are refused, and there is no stop-out when margin runs out.
+
+## What is simulated
+
+- Prices, candle history and fills come from the simulator. No market is contacted.
+- The simulator fills the whole order after a short delay, at its current price. It has no depth, so a large order gets the same price as a small one.
+- It forgets its orders when the server stops. An order caught by a restart is therefore reported as never received, and becomes `rejected`. A real provider would remember it, and the same check would find the fill.
+- There is one demo user with a made-up deposit.
+
+## Open questions
+
+- **Which liquidity provider?** This decides the symbols, the minimum size, whether partial fills happen, and how long an order may stay unanswered. The 5 seconds used here is a guess.
+- **Which FIX engine?** Most providers use the FIX protocol. The choice is between a Rust library and a separate process running an established engine such as QuickFIX. Either would sit behind `LiquidityProvider`. It needs stored sequence numbers and a tested reconnect.
+- **How are missed fills found?** A daily comparison of our executions with the provider's statement should exist before real money does.
+- **Is it allowed in India?** RBI rules limit who may offer forex trading to residents, on which platforms and in which currency pairs. EURUSD, GBPUSD and USDJPY for retail clients may not be allowed in this form. A lawyer has to answer this first. Until then the server should keep a hard block on live trading, separate from any setting a developer can change.
+- **Who takes the risk?** Passing every order to a provider and keeping some of them ourselves need different risk checks and different licences.
