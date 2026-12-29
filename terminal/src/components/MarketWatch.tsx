@@ -20,6 +20,7 @@ export function MarketWatch() {
   return (
     <section className="market-watch">
       <h2>Market watch</h2>
+      {Object.keys(quotes).length === 0 && <p className="hint">Waiting for prices</p>}
       <table>
         <thead>
           <tr>

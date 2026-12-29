@@ -30,6 +30,8 @@ interface State {
   orders: Record<string, OrderUpdate>;
   positions: Position[];
   candles: Record<string, Candle[]>;
+  historyFailed: boolean;
+  notice: string;
 }
 
 interface Actions {
@@ -50,6 +52,8 @@ const loggedOut: State = {
   orders: {},
   positions: [],
   candles: {},
+  historyFailed: false,
+  notice: "",
 };
 
 const received = (quote: Quote): LiveQuote => ({ ...quote, receivedAt: Date.now() });
@@ -125,8 +129,17 @@ export const useStore = create<State & Actions>((set, get) => ({
     const instruments = await api.getInstruments(access_token);
     const symbols = instruments.map((instrument) => instrument.symbol);
 
-    const history = await Promise.all(symbols.map((s) => api.getCandles(access_token, s)));
-    const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
+
+    async function loadHistory() {
+      try {
+        const history = await Promise.all(symbols.map((s) => api.getCandles(access_token, s)));
+        if (get().token !== access_token) return; // Logged out meanwhile
+        const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
+        set({ candles, historyFailed: false });
+      } catch {
+        set({ historyFailed: true });
+      }
+    }
 
     const showQuotes = () => {
       if (waiting.length === 0) return;
@@ -135,7 +148,7 @@ export const useStore = create<State & Actions>((set, get) => ({
       set((state) => applyQuotes(state, batch));
     };
 
-    set({ token: access_token, instruments, symbol: symbols[0], candles });
+    set({ token: access_token, instruments, symbol: symbols[0], notice: "" });
     const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
     const closeSocket = connect(access_token, symbols, {
       onStatus: (status) => set({ status }),
@@ -147,6 +160,12 @@ export const useStore = create<State & Actions>((set, get) => ({
         // Older quotes first, so they cannot overwrite the server's newer P&L
         showQuotes();
         set((state) => applyMessage(state, message));
+        // Also after a reconnect, to fill in the candles we missed
+        if (message.type === "snapshot") void loadHistory();
+      },
+      onExpired() {
+        get().logout();
+        set({ notice: "Your session has ended. Log in again." });
       },
     });
     disconnect = () => {

@@ -23,6 +23,7 @@ beforeEach(async () => {
   disconnect = mock.connect(token, ["EURUSD", "USDJPY"], {
     onMessage: (message) => messages.push(message),
     onStatus: () => {},
+    onExpired: () => {},
   });
   vi.advanceTimersByTime(1);
 });

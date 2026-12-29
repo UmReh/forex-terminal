@@ -100,7 +100,7 @@ export class MockServer implements Api {
     };
 
     const opening = setTimeout(() => {
-      if (token !== TOKEN) return handlers.onStatus("closed");
+      if (token !== TOKEN) return handlers.onExpired();
       this.handlers = handlers;
       this.symbols = symbols;
       handlers.onStatus("open");

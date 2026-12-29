@@ -7,27 +7,51 @@ export type SocketStatus = "connecting" | "open" | "closed";
 export interface SocketHandlers {
   onMessage(message: ServerMessage): void;
   onStatus(status: SocketStatus): void;
+  onExpired(): void;
 }
 
-// Both return a function that closes the connection
-export function connectServer(token: string, symbols: string[], handlers: SocketHandlers) {
-  const socket = new WebSocket(`${apiUrl.replace(/^http/, "ws")}/api/v1/ws`);
-  const send = (message: ClientMessage) => socket.send(JSON.stringify(message));
+const TOKEN_REFUSED = 4401;
+const FIRST_RETRY_MS = 1000;
+const LONGEST_RETRY_MS = 30_000;
 
-  handlers.onStatus("connecting");
-  socket.onopen = () => {
-    send({ type: "auth", data: { access_token: token } });
-    send({ type: "subscribe", data: { symbols } });
-  };
-  socket.onmessage = (event) => {
-    const message: ServerMessage = JSON.parse(event.data);
-    // The snapshot proves the server accepted our token
-    if (message.type === "snapshot") handlers.onStatus("open");
-    handlers.onMessage(message);
-  };
-  socket.onclose = () => handlers.onStatus("closed");
+// Both return a function that closes the connection for good
+export function connectServer(token: string, symbols: string[], handlers: SocketHandlers) {
+  let socket: WebSocket;
+  let lastSeq: number | undefined;
+  let retryDelay = FIRST_RETRY_MS;
+  let retryTimer: number | undefined;
+
+  function open() {
+    handlers.onStatus("connecting");
+    socket = new WebSocket(`${apiUrl.replace(/^http/, "ws")}/api/v1/ws`);
+    const send = (message: ClientMessage) => socket.send(JSON.stringify(message));
+
+    socket.onopen = () => {
+      send({ type: "auth", data: { access_token: token } });
+      send({ type: "subscribe", data: { symbols, last_seq: lastSeq } });
+    };
+    socket.onmessage = (event) => {
+      const message: ServerMessage = JSON.parse(event.data);
+      lastSeq = message.seq;
+      // The snapshot proves the server accepted our token
+      if (message.type === "snapshot") {
+        retryDelay = FIRST_RETRY_MS;
+        handlers.onStatus("open");
+      }
+      handlers.onMessage(message);
+    };
+    socket.onclose = ({ code }) => {
+      if (code === TOKEN_REFUSED) return handlers.onExpired();
+      handlers.onStatus("closed");
+      retryTimer = setTimeout(open, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, LONGEST_RETRY_MS);
+    };
+  }
+
+  open();
 
   return () => {
+    clearTimeout(retryTimer);
     // Late events from this socket must not touch a newer connection's status
     socket.onopen = socket.onmessage = socket.onclose = null;
     socket.close();

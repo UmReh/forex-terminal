@@ -6,6 +6,7 @@ import { useStore } from "../lib/store";
 
 export function Login() {
   const login = useStore((state) => state.login);
+  const notice = useStore((state) => state.notice);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -28,6 +29,7 @@ export function Login() {
         <h1>
           Forex Terminal <span className="demo">DEMO</span>
         </h1>
+        {notice && <p role="status">{notice}</p>}
         <label>
           Email
           <input name="email" type="email" autoComplete="username" required autoFocus />
@@ -39,6 +41,12 @@ export function Login() {
         {error && <p className="error" role="alert">{error}</p>}
         <button disabled={busy}>{busy ? "Logging in" : "Log in"}</button>
         {useMock && <p className="hint">Use demo@example.com and demo-password</p>}
+        <p className="credit">
+          Charts: Lightweight Charts™, copyright TradingView, Inc.{" "}
+          <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">
+            www.tradingview.com
+          </a>
+        </p>
       </form>
     </main>
   );

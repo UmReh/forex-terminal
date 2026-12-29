@@ -6,6 +6,7 @@ import type { OrderRequest, OrderUpdate, Side } from "../api/types";
 import { formatMoney, marginFor, volumeError } from "../lib/money";
 import { useStore } from "../lib/store";
 
+const DEFAULT_VOLUME = "0.10";
 const decimal = "\\d+(\\.\\d+)?";
 
 // "unknown" counts as finished: the server has given up waiting
@@ -56,7 +57,8 @@ export function OrderTicket() {
   const placeOrder = useStore((state) => state.placeOrder);
 
   const [side, setSide] = useState<Side>("buy");
-  const [volume, setVolume] = useState("0.10");
+  const [volume, setVolume] = useState(DEFAULT_VOLUME);
+  const [clears, setClears] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{ id: string; label: string } | null>(null);
@@ -87,7 +89,16 @@ export function OrderTicket() {
     setBusy(false);
   }
 
+  function clear() {
+    setVolume(DEFAULT_VOLUME);
+    setClears(clears + 1);
+    setError("");
+    setSent(null);
+  }
+
   function onKeyDown(event: KeyboardEvent) {
+    // Not while an order is in flight: that would unlock the send button
+    if (event.key === "Escape" && !waiting) clear();
     // Holding Enter must not send one order after another
     if (event.key === "Enter" && event.repeat) event.preventDefault();
   }
@@ -124,9 +135,10 @@ export function OrderTicket() {
           />
         </label>
         {invalid && <p id="volume-error" className="error">{invalid}</p>}
-        {/* The key empties these on a symbol change: a EURUSD stop makes no sense for USDJPY.
+        {/* A new key empties these on Esc and on a symbol change: a EURUSD stop makes no
+            sense for USDJPY.
             A closed section would hide a bad price, so open it when the browser finds one. */}
-        <details key={symbol} onInvalidCapture={(event) => (event.currentTarget.open = true)}>
+        <details key={`${symbol} ${clears}`} onInvalidCapture={(event) => (event.currentTarget.open = true)}>
           <summary>Advanced (SL / TP / slippage)</summary>
           <p className="hint">Saved but not enforced yet</p>
           <label>

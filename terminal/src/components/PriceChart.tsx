@@ -26,6 +26,7 @@ function newChart(container: HTMLElement) {
     layout: {
       background: { color: "transparent" },
       textColor: "#9fb0c0",
+      attributionLogo: false, // The licence then needs the credit in Login.tsx
       fontFamily: "Bahnschrift, system-ui, sans-serif",
     },
     grid: { vertLines: { color: line }, horzLines: { color: line } },
@@ -41,13 +42,17 @@ export function PriceChart() {
   const digits = useStore((state) => state.instruments.find((i) => i.symbol === symbol)?.digits);
   const candles = useStore((state) => state.candles[symbol] ?? noCandles);
   const positions = useStore((state) => state.positions);
+  const historyFailed = useStore((state) => state.historyFailed);
   const container = useRef<HTMLDivElement>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
 
   useEffect(() => {
     const { chart, series } = newChart(container.current!);
     seriesRef.current = series;
-    return () => chart.remove();
+    return () => {
+      seriesRef.current = null;
+      chart.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -86,13 +91,18 @@ export function PriceChart() {
       return { priceRange: { minValue, maxValue } };
     };
     series.applyOptions({ autoscaleInfoProvider: fitEntriesToo });
-    return () => lines.forEach((entry) => series.removePriceLine(entry));
+    return () => {
+      // On logout the chart is removed first, and its lines go with it
+      if (seriesRef.current) lines.forEach((entry) => series.removePriceLine(entry));
+    };
   }, [positions, symbol, digits]);
 
   return (
     <section className="chart">
       <h2>{symbol} chart, 1 minute, UTC</h2>
-      <div ref={container} />
+      {historyFailed && <p className="warning">Price history did not load. Showing live prices only.</p>}
+      {!historyFailed && candles.length === 0 && <p className="hint">Loading chart</p>}
+      <div ref={container} className="canvas" />
     </section>
   );
 }

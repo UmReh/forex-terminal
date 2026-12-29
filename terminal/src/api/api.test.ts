@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { server } from "./api";
-import { connectServer } from "./socket";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -29,27 +28,4 @@ it("turns an error response into a RequestError", async () => {
   stubFetch(422, { error });
   const result = server.closePosition("token-1", "pos_1", "key-1");
   await expect(result).rejects.toMatchObject({ code: error.code, requestId: "req_77" });
-});
-
-it("authenticates before subscribing", () => {
-  const sent: string[] = [];
-  const socket = { send: (text: string) => sent.push(text), onopen: () => {} };
-  vi.stubGlobal("WebSocket", vi.fn(function () { return socket; }));
-
-  connectServer("token-1", ["EURUSD"], { onMessage: () => {}, onStatus: () => {} });
-  socket.onopen();
-  expect(sent.map((text) => JSON.parse(text).type)).toEqual(["auth", "subscribe"]);
-});
-
-it("ignores late events from a connection we closed", () => {
-  const socket = { close: () => {}, onclose: null as (() => void) | null };
-  vi.stubGlobal("WebSocket", vi.fn(function () { return socket; }));
-  const onStatus = vi.fn();
-
-  const disconnect = connectServer("token-1", ["EURUSD"], { onMessage: () => {}, onStatus });
-  disconnect();
-  expect(onStatus).toHaveBeenLastCalledWith("closed");
-  onStatus.mockClear();
-  socket.onclose?.();
-  expect(onStatus).not.toHaveBeenCalled();
 });

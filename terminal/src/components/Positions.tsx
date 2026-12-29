@@ -46,7 +46,7 @@ function Row({ position }: { position: Position }) {
 
 export function Positions() {
   const positions = useStore((state) => state.positions);
-  const currency = useStore((state) => state.account?.currency);
+  const account = useStore((state) => state.account);
   const total = toCents(Decimal.sum(0, ...positions.map((position) => position.unrealized_pnl)));
   const volume = Decimal.sum(0, ...positions.map((position) => position.volume)).toFixed(2);
 
@@ -54,7 +54,9 @@ export function Positions() {
     <section className="positions">
       <h2>Positions</h2>
       {positions.length === 0 ? (
-        <p className="hint">No open positions. Place an order to open one.</p>
+        <p className="hint">
+          {account ? "No open positions. Place an order to open one." : "Loading positions"}
+        </p>
       ) : (
         <div className="scroll">
           <table>
@@ -65,7 +67,7 @@ export function Positions() {
                 <th>Volume</th>
                 <th>Open price</th>
                 <th>Current price</th>
-                <th>P&L ({currency})</th>
+                <th>P&L ({account?.currency})</th>
                 <th />
               </tr>
             </thead>

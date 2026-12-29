@@ -3,3 +3,7 @@
 ## Positions use hedging mode
 
 Each filled order opens its own position. A sell does not reduce an existing buy on the same symbol; both stay open until each is closed with `POST /positions/{id}/close`. This keeps every position tied to one opening price, so its P&L is easy to follow. The alternative, netting, keeps one combined position per symbol.
+
+## Reconnecting uses a snapshot, not a replay
+
+After a dropped connection the terminal retries after 1, 2, 4 and up to 30 seconds. It sends the last `seq` it saw, and the server answers with a full snapshot. A snapshot is simpler than a replay and cannot leave a gap. The terminal also reloads candle history, because the snapshot only holds current prices.

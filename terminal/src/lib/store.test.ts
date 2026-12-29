@@ -99,6 +99,7 @@ it("uses a new key after the server refused an order", async () => {
 it("shows a burst of quotes as one update, but keeps every tick in the candle", async () => {
   const connect = vi.spyOn(mock, "connect");
   await login();
+  await vi.advanceTimersByTimeAsync(0); // history
   const { onMessage } = connect.mock.calls[0][2];
   const { quotes, candles } = state();
   const ts = new Date().toISOString();
@@ -113,4 +114,32 @@ it("shows a burst of quotes as one update, but keeps every tick in the candle", 
   expect(state().quotes.EURUSD.bid).toBe("1.10000");
   expect(state().candles.EURUSD.slice(-1)[0]).toMatchObject({ high: "9.00000", low: "0.50000" });
   expect(state().candles.EURUSD.length - candles.EURUSD.length).toBeLessThanOrEqual(1);
+});
+
+it("loads candle history again with every snapshot", async () => {
+  const connect = vi.spyOn(mock, "connect");
+  await login();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state().candles.EURUSD).toHaveLength(120);
+
+  const load = vi.spyOn(api, "getCandles");
+  const { quotes, positions, account } = state();
+  const data = { quotes: Object.values(quotes), orders: [], positions, account: account! };
+  connect.mock.calls[0][2].onMessage({ type: "snapshot", seq: 99, ts: "", data });
+  expect(load).toHaveBeenCalledTimes(3);
+});
+
+it("keeps working when the history cannot be loaded", async () => {
+  vi.spyOn(api, "getCandles").mockRejectedValue(new TypeError("Failed to fetch"));
+  await login();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(state()).toMatchObject({ status: "open", historyFailed: true });
+  expect(state().candles.EURUSD.length).toBeGreaterThan(0);
+});
+
+it("logs out with a reason when the token is no longer accepted", async () => {
+  const connect = vi.spyOn(mock, "connect");
+  await login();
+  connect.mock.calls[0][2].onExpired();
+  expect(state()).toMatchObject({ token: null, notice: "Your session has ended. Log in again." });
 });

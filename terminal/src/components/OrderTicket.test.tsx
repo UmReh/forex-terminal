@@ -25,6 +25,11 @@ async function pressEnter(repeat = false) {
   });
 }
 
+async function pressEscape() {
+  const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+  await act(async () => page.querySelector("input")!.dispatchEvent(event));
+}
+
 beforeEach(async () => {
   vi.useFakeTimers();
   await useStore.getState().login("demo@example.com", "demo-password");
@@ -61,4 +66,16 @@ it("sends one order when Enter is held down, even after it fills", async () => {
     await pressEnter(true);
   }
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("clears the ticket on Esc, but not while an order is in flight", async () => {
+  page.querySelector<HTMLInputElement>("[name=stop_loss]")!.value = "1.07800";
+  await pressEnter();
+  await pressEscape();
+  expect(sendButton().disabled).toBe(true);
+
+  await wait(300);
+  await pressEscape();
+  expect(page.querySelector<HTMLInputElement>("[name=stop_loss]")!.value).toBe("");
+  expect(page.textContent).not.toContain("filled at");
 });

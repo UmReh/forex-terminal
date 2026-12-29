@@ -110,6 +110,15 @@ button:disabled {
   gap: 4px;
 }
 
+.credit {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.credit a {
+  color: inherit;
+}
+
 /* Terminal */
 
 .terminal {
@@ -139,13 +148,17 @@ button:disabled {
 .terminal .chart {
   display: grid;
   grid-area: chart;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 8px;
   overflow: hidden;
 }
 
 .order {
   grid-area: order;
+}
+
+.chart .canvas {
+  grid-row: 3;
 }
 
 .terminal .positions {

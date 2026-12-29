@@ -1,7 +1,7 @@
 import { formatMoney } from "../lib/money";
 import { useStore } from "../lib/store";
 
-const statusText = { open: "Connected", connecting: "Connecting", closed: "Disconnected" };
+const statusText = { open: "Connected", connecting: "Connecting", closed: "Connection lost, retrying" };
 
 export function Navbar() {
   const account = useStore((state) => state.account);
@@ -12,6 +12,7 @@ export function Navbar() {
     <header className="navbar">
       <h1>Forex Terminal</h1>
       <span className="demo">DEMO</span>
+      {!account && <span className="hint">Loading account</span>}
       {account && (
         <dl>
           <div>
