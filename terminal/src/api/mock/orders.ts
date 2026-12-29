@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { marginFor, pnl, toCents, volumeError } from "../../lib/money";
 import type { Api } from "../api";
 import type { SocketHandlers } from "../socket";
-import { fail, findInstrument, instruments, now, PriceFeed, TICK_MS } from "./prices";
+import { fail, findInstrument, instruments, nextTickDelay, now, PriceFeed } from "./prices";
 import type {
   Account,
   LoginRequest,
@@ -17,7 +17,7 @@ import type {
 
 const TOKEN = "mock-access-token";
 const LEVERAGE = 100;
-const TICKS_PER_ACCOUNT_UPDATE = 4;
+const ACCOUNT_UPDATE_MS = 1000;
 const FILL_DELAY_MS = 300;
 
 const opposite = (side: Side): Side => (side === "buy" ? "sell" : "buy");
@@ -35,7 +35,6 @@ export class MockServer implements Api {
   private handlers: SocketHandlers | null = null;
   private symbols: string[] = [];
   private seq = 0;
-  private ticks = 0;
   private lastId = 1000;
 
   // REST
@@ -87,8 +86,18 @@ export class MockServer implements Api {
   // WebSocket
 
   connect(token: string, symbols: string[], handlers: SocketHandlers) {
-    let ticker: number | undefined;
+    const tickers = new Map<string, number>();
+    let accountTimer: number | undefined;
     handlers.onStatus("connecting");
+
+    // Each symbol ticks on its own, at random intervals
+    const scheduleTick = (symbol: string) => {
+      const timer = setTimeout(() => {
+        this.tick(symbol);
+        scheduleTick(symbol);
+      }, nextTickDelay());
+      tickers.set(symbol, timer);
+    };
 
     const opening = setTimeout(() => {
       if (token !== TOKEN) return handlers.onStatus("closed");
@@ -96,12 +105,14 @@ export class MockServer implements Api {
       this.symbols = symbols;
       handlers.onStatus("open");
       this.sendSnapshot();
-      ticker = setInterval(() => this.tick(), TICK_MS);
+      instruments.forEach(({ symbol }) => scheduleTick(symbol));
+      accountTimer = setInterval(() => this.sendAccountUpdates(), ACCOUNT_UPDATE_MS);
     });
 
     return () => {
       clearTimeout(opening);
-      clearInterval(ticker);
+      clearInterval(accountTimer);
+      tickers.forEach((timer) => clearTimeout(timer));
       if (this.handlers === handlers) this.handlers = null;
       handlers.onStatus("closed");
     };
@@ -139,19 +150,18 @@ export class MockServer implements Api {
     this.send({ type: "account.updated", ...this.stamp(), data: this.account() });
   }
 
-  private tick() {
-    for (const quote of this.prices.move()) {
-      if (this.symbols.includes(quote.symbol))
-        this.send({ type: "quote", ...this.stamp(), data: quote });
-    }
+  private tick(symbol: string) {
+    const quote = this.prices.move(symbol);
+    if (this.symbols.includes(symbol))
+      this.send({ type: "quote", ...this.stamp(), data: quote });
     for (const position of this.openPositions())
       this.positions.set(position.position_id, this.revalue(position));
+  }
 
-    this.ticks += 1;
-    if (this.ticks % TICKS_PER_ACCOUNT_UPDATE === 0 && this.openPositions().length > 0) {
-      this.openPositions().forEach((position) => this.sendPosition(position));
-      this.sendAccount();
-    }
+  private sendAccountUpdates() {
+    if (this.openPositions().length === 0) return;
+    this.openPositions().forEach((position) => this.sendPosition(position));
+    this.sendAccount();
   }
 
   // Orders

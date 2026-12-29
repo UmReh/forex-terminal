@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formatMoney, marginFor, pnl, spreadPoints, volumeError } from "./money";
+import {
+  averageEntry,
+  formatMoney,
+  marginFor,
+  pnl,
+  spreadPoints,
+  volumeError,
+} from "./money";
+import type { Position } from "../api/types";
 
 const eurusd = { base_currency: "EUR", quote_currency: "USD", contract_size: "100000" };
 const gbpusd = { base_currency: "GBP", quote_currency: "USD", contract_size: "100000" };
@@ -85,5 +93,22 @@ describe("volumeError", () => {
 
   it.each(["", "0", "0.001", "0.015", "50.01", "-1", "1e1", "abc"])("refuses %j", (volume) => {
     expect(volumeError(volume, instrument)).toBe("Enter 0.01 to 50.00 lots, in steps of 0.01");
+  });
+});
+
+describe("averageEntry", () => {
+  const position = (volume: string, open_price: string): Position => ({
+    position_id: open_price, symbol: "EURUSD", side: "buy", volume, open_price,
+    current_price: open_price, unrealized_pnl: "0.00", status: "open", opened_at: "",
+  });
+
+  it("weights by volume: (1 x 1.10 + 3 x 1.20) / 4 = 1.175", () => {
+    const positions = [position("1.00", "1.10000"), position("3.00", "1.20000")];
+    expect(averageEntry(positions, 5)).toEqual({ volume: "4.00", price: "1.17500" });
+  });
+
+  it("keeps the pair's precision", () => {
+    const positions = [position("0.10", "149.820"), position("0.20", "149.830")];
+    expect(averageEntry(positions, 3)).toEqual({ volume: "0.30", price: "149.827" });
   });
 });

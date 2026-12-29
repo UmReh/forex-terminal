@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import type { Instrument, Side } from "../api/types";
+import type { Instrument, Position, Side } from "../api/types";
 
 type Pair = Pick<Instrument, "base_currency" | "quote_currency" | "contract_size">;
 
@@ -40,6 +40,14 @@ export function marginFor(pair: Pair, volume: string, price: string, leverage: n
   if (pair.base_currency === "USD") return toCents(units.dividedBy(leverage));
   if (pair.quote_currency === "USD") return toCents(units.times(price).dividedBy(leverage));
   throw new Error("Only pairs with USD are supported");
+}
+
+// Volume-weighted, so a 1.00 lot position counts ten times as much as a 0.10 lot one
+export function averageEntry(positions: Position[], digits: number) {
+  const sum = (values: Decimal[]) => Decimal.sum(0, ...values);
+  const volume = sum(positions.map((position) => new Decimal(position.volume)));
+  const cost = sum(positions.map((position) => new Decimal(position.open_price).times(position.volume)));
+  return { volume: volume.toFixed(2), price: cost.dividedBy(volume).toFixed(digits) };
 }
 
 export function spreadPoints(bid: string, ask: string, digits: number): number {

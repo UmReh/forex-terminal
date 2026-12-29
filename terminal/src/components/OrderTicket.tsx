@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import Decimal from "decimal.js";
 import { RequestError } from "../api/types";
 import type { OrderRequest, OrderUpdate, Side } from "../api/types";
@@ -7,6 +7,12 @@ import { formatMoney, marginFor, volumeError } from "../lib/money";
 import { useStore } from "../lib/store";
 
 const decimal = "\\d+(\\.\\d+)?";
+
+// "unknown" counts as finished: the server has given up waiting
+function isInFlight(order: OrderUpdate | undefined) {
+  const finished = ["filled", "rejected", "cancelled", "unknown"];
+  return !order || !finished.includes(order.status);
+}
 
 function resultText(order: OrderUpdate | undefined) {
   switch (order?.status) {
@@ -55,6 +61,7 @@ export function OrderTicket() {
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{ id: string; label: string } | null>(null);
 
+  const waiting = busy || (sent !== null && isInFlight(orders[sent.id]));
   const label = `${side === "buy" ? "Buy" : "Sell"} ${volume} ${symbol}`;
   const invalid = instrument ? volumeError(volume, instrument) : "";
   const price = side === "buy" ? quote?.ask : quote?.bid;
@@ -66,7 +73,7 @@ export function OrderTicket() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (invalid) return;
+    if (invalid || waiting) return;
     setBusy(true);
     setError("");
     setSent(null);
@@ -80,10 +87,15 @@ export function OrderTicket() {
     setBusy(false);
   }
 
+  function onKeyDown(event: KeyboardEvent) {
+    // Holding Enter must not send one order after another
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  }
+
   return (
     <section className="order">
       <h2>New {symbol} order</h2>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onKeyDown={onKeyDown}>
         <div className="sides">
           {(["sell", "buy"] as const).map((option) => (
             <button
@@ -134,7 +146,7 @@ export function OrderTicket() {
           Margin required <b>{margin ? `${formatMoney(margin)} ${account?.currency}` : "-"}</b>
         </p>
         {tooMuch && <p className="warning">This is more than your free margin.</p>}
-        <button className={`send ${side}`} disabled={busy || !connected || invalid !== ""}>{label}</button>
+        <button className={`send ${side}`} disabled={waiting || !connected || invalid !== ""}>{label}</button>
         <div role="status">
           {error && <p className="error">{error}</p>}
           {sent && <p>{sent.label} {resultText(orders[sent.id])}</p>}

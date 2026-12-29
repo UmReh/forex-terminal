@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { CandlestickSeries, createChart } from "lightweight-charts";
 import type { AutoscaleInfoProvider, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import type { Candle } from "../api/types";
+import { averageEntry } from "../lib/money";
 import { useStore } from "../lib/store";
 
 const up = "#45c08f";
@@ -61,15 +62,19 @@ export function PriceChart() {
 
   useEffect(() => {
     const series = seriesRef.current;
-    if (!series) return;
-    const entries = positions.filter((position) => position.symbol === symbol);
-    const prices = entries.map((position) => Number(position.open_price));
+    if (!series || digits === undefined) return;
+    // One line per side, however many positions are open
+    const entries = (["buy", "sell"] as const).flatMap((side) => {
+      const open = positions.filter((p) => p.symbol === symbol && p.side === side);
+      return open.length > 0 ? [{ side, ...averageEntry(open, digits) }] : [];
+    });
+    const prices = entries.map((entry) => Number(entry.price));
 
-    const lines = entries.map(({ side, volume }, index) =>
+    const lines = entries.map(({ side, volume, price }) =>
       series.createPriceLine({
-        price: prices[index],
+        price: Number(price),
         color: side === "buy" ? up : down,
-        title: `${side === "buy" ? "Buy" : "Sell"} ${volume}`,
+        title: `${side === "buy" ? "Buy" : "Sell"} ${volume} @ ${price}`,
       }),
     );
     // The chart fits itself to the candles only, which would leave entry lines out of view
@@ -82,7 +87,7 @@ export function PriceChart() {
     };
     series.applyOptions({ autoscaleInfoProvider: fitEntriesToo });
     return () => lines.forEach((entry) => series.removePriceLine(entry));
-  }, [positions, symbol]);
+  }, [positions, symbol, digits]);
 
   return (
     <section className="chart">

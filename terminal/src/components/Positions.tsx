@@ -47,9 +47,8 @@ function Row({ position }: { position: Position }) {
 export function Positions() {
   const positions = useStore((state) => state.positions);
   const currency = useStore((state) => state.account?.currency);
-  const total = toCents(
-    positions.reduce((sum, position) => sum.plus(position.unrealized_pnl), new Decimal(0)),
-  );
+  const total = toCents(Decimal.sum(0, ...positions.map((position) => position.unrealized_pnl)));
+  const volume = Decimal.sum(0, ...positions.map((position) => position.volume)).toFixed(2);
 
   return (
     <section className="positions">
@@ -57,31 +56,35 @@ export function Positions() {
       {positions.length === 0 ? (
         <p className="hint">No open positions. Place an order to open one.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Symbol</th>
-              <th>Side</th>
-              <th>Volume</th>
-              <th>Open price</th>
-              <th>Current price</th>
-              <th>P&L ({currency})</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {positions.map((position) => (
-              <Row key={position.position_id} position={position} />
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={5}>Total</td>
-              <td className={colour(total)}>{formatMoney(total)}</td>
-              <td />
-            </tr>
-          </tfoot>
-        </table>
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Side</th>
+                <th>Volume</th>
+                <th>Open price</th>
+                <th>Current price</th>
+                <th>P&L ({currency})</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {positions.map((position) => (
+                <Row key={position.position_id} position={position} />
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={2}>Total</td>
+                <td>{volume}</td>
+                <td colSpan={2} />
+                <td className={colour(total)}>{formatMoney(total)}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       )}
     </section>
   );

@@ -41,16 +41,16 @@ it("rejects a wrong password", async () => {
 it("starts with a snapshot, then quotes only the chosen symbols", () => {
   expect(messages[0].type).toBe("snapshot");
   expect(last("snapshot").data.account.balance).toBe("10000.00");
-  vi.advanceTimersByTime(250);
+  vi.advanceTimersByTime(800);
   const symbols = messages.flatMap((m) => (m.type === "quote" ? [m.data.symbol] : []));
   expect(symbols).toEqual(["EURUSD", "USDJPY"]);
 });
 
 it("moves bid and ask together and tracks the high", () => {
-  vi.mocked(Math.random).mockReturnValue(0.99); // +3 points
-  vi.advanceTimersByTime(250);
+  vi.mocked(Math.random).mockReturnValue(0.99); // +2 points
+  vi.advanceTimersByTime(800);
   expect(messages.find((m) => m.type === "quote")!.data).toMatchObject({
-    bid: "1.08443", ask: "1.08455", spread_points: 12, high: "1.08443", low: "1.08440",
+    bid: "1.08442", ask: "1.08454", spread_points: 12, high: "1.08442", low: "1.08440",
   });
 });
 
@@ -147,4 +147,21 @@ it("has 120 one-minute candles that join up and end at the current price", async
     expect(open).toBe(candles[index - 1].close);
     expect(Date.parse(time) - Date.parse(candles[index - 1].time)).toBe(60_000);
   }
+});
+
+it("ticks each symbol at its own pace, 400 to 1200 ms apart, by at most 2 points", () => {
+  vi.mocked(Math.random).mockRestore();
+  vi.advanceTimersByTime(60_000);
+  const quotes = messages.flatMap((m) => (m.type === "quote" ? [m.data] : []));
+  const times = (symbol: string) =>
+    quotes.filter((quote) => quote.symbol === symbol).map((quote) => Date.parse(quote.ts));
+
+  const gaps = times("EURUSD").slice(2).map((time, i) => time - times("EURUSD")[i + 1]);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(400);
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(1200);
+  expect(times("EURUSD")).not.toEqual(times("USDJPY"));
+
+  const bids = quotes.filter((q) => q.symbol === "EURUSD").map((q) => Number(q.bid));
+  const steps = bids.slice(1).map((bid, i) => Math.abs(Math.round((bid - bids[i]) * 100_000)));
+  expect(Math.max(...steps)).toBeLessThanOrEqual(2);
 });

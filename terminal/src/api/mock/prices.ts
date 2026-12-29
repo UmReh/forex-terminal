@@ -4,7 +4,9 @@ import { spreadPoints } from "../../lib/money";
 import { RequestError } from "../types";
 import type { Candle, Instrument, Quote } from "../types";
 
-export const TICK_MS = 250;
+const MIN_TICK_MS = 400;
+const MAX_TICK_MS = 1200;
+const TICKS_PER_MINUTE = MINUTE_MS / ((MIN_TICK_MS + MAX_TICK_MS) / 2);
 const HISTORY_MINUTES = 120;
 
 const lots = {
@@ -26,8 +28,11 @@ const startPrices = [
 
 export const now = () => new Date().toISOString();
 
-// In points: -3 to +3
-const randomStep = () => Math.floor(Math.random() * 7) - 3;
+// In points: -2 to +2
+const randomStep = () => Math.floor(Math.random() * 5) - 2;
+
+export const nextTickDelay = () =>
+  MIN_TICK_MS + Math.floor(Math.random() * (MAX_TICK_MS - MIN_TICK_MS + 1));
 
 export function fail(code: string, message: string): never {
   throw new RequestError({ code, message, request_id: `req_${Date.now()}` });
@@ -54,7 +59,7 @@ function walkBack({ symbol, bid }: Quote): Candle[] {
     const close = points;
     let high = points;
     let low = points;
-    for (let tick = 0; tick < MINUTE_MS / TICK_MS; tick++) {
+    for (let tick = 0; tick < TICKS_PER_MINUTE; tick++) {
       points += randomStep();
       high = Math.max(high, points);
       low = Math.min(low, points);
@@ -108,14 +113,12 @@ export class PriceFeed {
     }
   }
 
-  // One random step for every symbol
-  move(): Quote[] {
-    for (const { symbol } of this.all()) {
-      const quote = this.movePrice(this.quote(symbol));
-      this.quotes.set(symbol, quote);
-      this.candles.set(symbol, addTick(this.candles.get(symbol) ?? [], quote));
-    }
-    return this.all();
+  // One random step
+  move(symbol: string): Quote {
+    const quote = this.movePrice(this.quote(symbol));
+    this.quotes.set(symbol, quote);
+    this.candles.set(symbol, addTick(this.candles.get(symbol) ?? [], quote));
+    return quote;
   }
 
   // shortcut: high and low cover the mock's history and lifetime, not the UTC day; the real server resets them

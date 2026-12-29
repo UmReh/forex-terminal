@@ -37,14 +37,15 @@ it("stays logged out after a wrong password", async () => {
 });
 
 it("keeps the newest quote per symbol with its arrival time", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5); // a tick every 800 ms
   await state().login("demo@example.com", "demo-password");
   vi.advanceTimersByTime(1);
   expect(Object.keys(state().quotes)).toEqual(["EURUSD", "GBPUSD", "USDJPY"]);
   const first = state().quotes.EURUSD;
 
-  // Arrives after 250 ms, shown at 500 ms: the arrival time is the one that counts
-  vi.advanceTimersByTime(500);
-  expect(state().quotes.EURUSD.receivedAt).toBe(first.receivedAt + 250);
+  // Arrives after 800 ms, shown at 1000 ms: the arrival time is the one that counts
+  vi.advanceTimersByTime(1000);
+  expect(state().quotes.EURUSD.receivedAt).toBe(first.receivedAt + 800);
 });
 
 it("clears everything on logout", async () => {
@@ -62,10 +63,10 @@ it("opens a position, moves its P&L with each quote, and removes it on close", a
   expect(state().orders[order_id].status).toBe("filled");
 
   const [position] = state().positions;
-  vi.mocked(Math.random).mockReturnValue(0.99); // +3 points a tick
-  vi.advanceTimersByTime(450);
-  // 3 points x 10,000 EUR = 0.30 USD
-  expect(Number(state().positions[0].unrealized_pnl) - Number(position.unrealized_pnl)).toBeCloseTo(0.3);
+  vi.mocked(Math.random).mockReturnValue(0.99); // +2 points a tick
+  vi.advanceTimersByTime(700);
+  // 2 points x 10,000 EUR = 0.20 USD
+  expect(Number(state().positions[0].unrealized_pnl) - Number(position.unrealized_pnl)).toBeCloseTo(0.2);
 
   await state().closePosition(position.position_id);
   vi.advanceTimersByTime(300);
