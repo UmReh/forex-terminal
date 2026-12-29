@@ -1,7 +1,11 @@
 import Decimal from "decimal.js";
+import { addTick, MINUTE_MS } from "../../lib/candles";
 import { spreadPoints } from "../../lib/money";
 import { RequestError } from "../types";
-import type { Instrument, Quote } from "../types";
+import type { Candle, Instrument, Quote } from "../types";
+
+export const TICK_MS = 250;
+const HISTORY_MINUTES = 120;
 
 const lots = {
   contract_size: "100000",
@@ -22,6 +26,9 @@ const startPrices = [
 
 export const now = () => new Date().toISOString();
 
+// In points: -3 to +3
+const randomStep = () => Math.floor(Math.random() * 7) - 3;
+
 export function fail(code: string, message: string): never {
   throw new RequestError({ code, message, request_id: `req_${Date.now()}` });
 }
@@ -33,8 +40,39 @@ export function findInstrument(symbol: string): Instrument {
   );
 }
 
+// A random walk looks the same in both directions, so walk back from the current price.
+// Whole points keep the many small steps exact and fast.
+function walkBack({ symbol, bid }: Quote): Candle[] {
+  const { digits } = findInstrument(symbol);
+  const point = new Decimal(10).pow(-digits);
+  const price = (points: number) => point.times(points).plus(bid).toFixed(digits);
+  const thisMinute = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
+  const candles: Candle[] = [];
+  let points = 0;
+
+  for (let age = 0; age < HISTORY_MINUTES; age++) {
+    const close = points;
+    let high = points;
+    let low = points;
+    for (let tick = 0; tick < MINUTE_MS / TICK_MS; tick++) {
+      points += randomStep();
+      high = Math.max(high, points);
+      low = Math.min(low, points);
+    }
+    candles.push({
+      time: new Date(thisMinute - age * MINUTE_MS).toISOString(),
+      open: price(points),
+      high: price(high),
+      low: price(low),
+      close: price(close),
+    });
+  }
+  return candles.reverse();
+}
+
 export class PriceFeed {
   private quotes = new Map<string, Quote>();
+  private candles = new Map<string, Candle[]>();
 
   constructor() {
     for (const { symbol, bid, ask } of startPrices) {
@@ -51,17 +89,39 @@ export class PriceFeed {
     return this.quotes.get(symbol)!;
   }
 
+  history(symbol: string): Candle[] {
+    return (this.candles.get(symbol) ?? []).slice(-HISTORY_MINUTES);
+  }
+
+  buildHistory() {
+    for (const quote of this.all()) {
+      const candles = walkBack(quote);
+      const high = Decimal.max(quote.high, ...candles.map((candle) => candle.high));
+      const low = Decimal.min(quote.low, ...candles.map((candle) => candle.low));
+      const { digits } = findInstrument(quote.symbol);
+      this.candles.set(quote.symbol, candles);
+      this.quotes.set(quote.symbol, {
+        ...quote,
+        high: high.toFixed(digits),
+        low: low.toFixed(digits),
+      });
+    }
+  }
+
   // One random step for every symbol
   move(): Quote[] {
-    for (const quote of this.all()) this.quotes.set(quote.symbol, this.movePrice(quote));
+    for (const { symbol } of this.all()) {
+      const quote = this.movePrice(this.quote(symbol));
+      this.quotes.set(symbol, quote);
+      this.candles.set(symbol, addTick(this.candles.get(symbol) ?? [], quote));
+    }
     return this.all();
   }
 
-  // shortcut: high and low cover the mock's lifetime, not the UTC day; the real server resets them
+  // shortcut: high and low cover the mock's history and lifetime, not the UTC day; the real server resets them
   private movePrice(quote: Quote): Quote {
     const { digits } = findInstrument(quote.symbol);
-    const points = Math.floor(Math.random() * 7) - 3;
-    const move = new Decimal(points).dividedBy(new Decimal(10).pow(digits));
+    const move = new Decimal(randomStep()).dividedBy(new Decimal(10).pow(digits));
     const bid = new Decimal(quote.bid).plus(move);
     return {
       ...quote,

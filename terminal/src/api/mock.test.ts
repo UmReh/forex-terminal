@@ -131,3 +131,20 @@ it.each(["0", "-1", "0.015", "51", "abc", ""])("refuses volume %j", async (volum
   const order = mock.placeOrder(token, { ...buy, volume }, "key-1");
   await expect(order).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 });
+
+it("has 120 one-minute candles that join up and end at the current price", async () => {
+  vi.mocked(Math.random).mockRestore();
+  await mock.login({ email: "demo@example.com", password: "demo-password" });
+  const candles = await mock.getCandles(token, "USDJPY");
+  expect(candles).toHaveLength(120);
+  expect(candles[119].close).toBe("149.820");
+
+  for (const [index, { time, open, high, low, close }] of candles.entries()) {
+    expect(Number(high)).toBeGreaterThanOrEqual(Math.max(Number(open), Number(close)));
+    expect(Number(low)).toBeLessThanOrEqual(Math.min(Number(open), Number(close)));
+    expect(open).toMatch(/^\d+\.\d{3}$/);
+    if (index === 0) continue;
+    expect(open).toBe(candles[index - 1].close);
+    expect(Date.parse(time) - Date.parse(candles[index - 1].time)).toBe(60_000);
+  }
+});

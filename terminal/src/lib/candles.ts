@@ -1,23 +1,18 @@
 import Decimal from "decimal.js";
-import type { Quote } from "../api/types";
+import type { Candle, Quote } from "../api/types";
 
-export interface Candle {
-  time: number; // Start of the minute, in seconds since 1970 UTC
-  open: string;
-  high: string;
-  low: string;
-  close: string;
-}
+export const MINUTE_MS = 60_000;
 
 // Forex charts are drawn from the bid
 export function addTick(candles: Candle[], { bid, ts }: Pick<Quote, "bid" | "ts">): Candle[] {
-  const time = Math.floor(Date.parse(ts) / 60_000) * 60;
+  const minute = Math.floor(Date.parse(ts) / MINUTE_MS) * MINUTE_MS;
   const last = candles[candles.length - 1];
 
-  if (!last || time > last.time) {
+  if (!last || minute > Date.parse(last.time)) {
+    const time = new Date(minute).toISOString();
     return [...candles, { time, open: bid, high: bid, low: bid, close: bid }];
   }
-  if (time < last.time) return candles; // Late tick for a finished minute
+  if (minute < Date.parse(last.time)) return candles; // Late tick for a finished minute
 
   const high = new Decimal(bid).greaterThan(last.high) ? bid : last.high;
   const low = new Decimal(bid).lessThan(last.low) ? bid : last.low;

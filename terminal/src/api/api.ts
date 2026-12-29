@@ -1,6 +1,13 @@
 import { mock } from "./mock/orders";
 import { RequestError } from "./types";
-import type { Instrument, LoginRequest, OrderAccepted, OrderRequest, Tokens } from "./types";
+import type {
+  Candle,
+  Instrument,
+  LoginRequest,
+  OrderAccepted,
+  OrderRequest,
+  Tokens,
+} from "./types";
 
 export const useMock = import.meta.env.VITE_USE_MOCK !== "0";
 export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
@@ -8,6 +15,7 @@ export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 export interface Api {
   login(credentials: LoginRequest): Promise<Tokens>;
   getInstruments(token: string): Promise<Instrument[]>;
+  getCandles(token: string, symbol: string): Promise<Candle[]>;
   placeOrder(token: string, order: OrderRequest, idempotencyKey: string): Promise<OrderAccepted>;
   closePosition(token: string, positionId: string, idempotencyKey: string): Promise<OrderAccepted>;
 }
@@ -31,6 +39,11 @@ export const server: Api = {
 
   getInstruments: async (token) =>
     (await request("GET", "/instruments", bearer(token))).instruments,
+
+  getCandles: async (token, symbol) => {
+    const query = new URLSearchParams({ symbol, timeframe: "M1", limit: "120" });
+    return (await request("GET", `/candles?${query}`, bearer(token))).candles;
+  },
 
   placeOrder: (token, order, idempotencyKey) =>
     request("POST", "/orders", { ...bearer(token), "Idempotency-Key": idempotencyKey }, order),

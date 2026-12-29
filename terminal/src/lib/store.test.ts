@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../api/api";
 import { RequestError } from "../api/types";
 import type { OrderRequest } from "../api/types";
+import { mock } from "../api/mock/orders";
 import { useStore } from "./store";
 
 const state = () => useStore.getState();
@@ -41,7 +42,8 @@ it("keeps the newest quote per symbol with its arrival time", async () => {
   expect(Object.keys(state().quotes)).toEqual(["EURUSD", "GBPUSD", "USDJPY"]);
   const first = state().quotes.EURUSD;
 
-  vi.advanceTimersByTime(250);
+  // Arrives after 250 ms, shown at 500 ms: the arrival time is the one that counts
+  vi.advanceTimersByTime(500);
   expect(state().quotes.EURUSD.receivedAt).toBe(first.receivedAt + 250);
 });
 
@@ -61,7 +63,7 @@ it("opens a position, moves its P&L with each quote, and removes it on close", a
 
   const [position] = state().positions;
   vi.mocked(Math.random).mockReturnValue(0.99); // +3 points a tick
-  vi.advanceTimersByTime(250);
+  vi.advanceTimersByTime(450);
   // 3 points x 10,000 EUR = 0.30 USD
   expect(Number(state().positions[0].unrealized_pnl) - Number(position.unrealized_pnl)).toBeCloseTo(0.3);
 
@@ -91,4 +93,23 @@ it("uses a new key after the server refused an order", async () => {
   await expect(state().placeOrder(buy)).rejects.toThrow();
   await state().placeOrder(buy);
   expect(send.mock.calls[1][2]).not.toBe(send.mock.calls[0][2]);
+});
+
+it("shows a burst of quotes as one update, but keeps every tick in the candle", async () => {
+  const connect = vi.spyOn(mock, "connect");
+  await login();
+  const { onMessage } = connect.mock.calls[0][2];
+  const { quotes, candles } = state();
+  const ts = new Date().toISOString();
+  const send = (bid: string) =>
+    onMessage({ type: "quote", seq: 1, ts, data: { ...quotes.EURUSD, bid, ts } });
+
+  send("9.00000");
+  send("0.50000");
+  send("1.10000");
+  expect(state().quotes).toBe(quotes);
+  vi.advanceTimersByTime(249);
+  expect(state().quotes.EURUSD.bid).toBe("1.10000");
+  expect(state().candles.EURUSD.slice(-1)[0]).toMatchObject({ high: "9.00000", low: "0.50000" });
+  expect(state().candles.EURUSD.length - candles.EURUSD.length).toBeLessThanOrEqual(1);
 });

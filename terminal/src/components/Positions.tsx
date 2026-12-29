@@ -2,7 +2,7 @@ import { useState } from "react";
 import Decimal from "decimal.js";
 import { RequestError } from "../api/types";
 import type { Position } from "../api/types";
-import { formatMoney } from "../lib/money";
+import { formatMoney, toCents } from "../lib/money";
 import { useStore } from "../lib/store";
 
 const colour = (amount: string) => (amount.startsWith("-") ? "loss" : "gain");
@@ -35,7 +35,7 @@ function Row({ position }: { position: Position }) {
       <td>{position.volume}</td>
       <td>{position.open_price}</td>
       <td>{position.current_price}</td>
-      <td className={colour(position.unrealized_pnl)}>{position.unrealized_pnl}</td>
+      <td className={colour(position.unrealized_pnl)}>{formatMoney(position.unrealized_pnl)}</td>
       <td>
         {error && <span className="error" role="alert">{error} </span>}
         <button onClick={close} disabled={waiting}>{waiting ? "Closing" : "Close"}</button>
@@ -47,7 +47,7 @@ function Row({ position }: { position: Position }) {
 export function Positions() {
   const positions = useStore((state) => state.positions);
   const currency = useStore((state) => state.account?.currency);
-  const total = formatMoney(
+  const total = toCents(
     positions.reduce((sum, position) => sum.plus(position.unrealized_pnl), new Decimal(0)),
   );
 
@@ -77,7 +77,7 @@ export function Positions() {
           <tfoot>
             <tr>
               <td colSpan={5}>Total</td>
-              <td className={colour(total)}>{total}</td>
+              <td className={colour(total)}>{formatMoney(total)}</td>
               <td />
             </tr>
           </tfoot>

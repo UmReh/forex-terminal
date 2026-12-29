@@ -1,11 +1,10 @@
 import Decimal from "decimal.js";
-import { formatMoney, marginFor, pnl } from "../../lib/money";
+import { marginFor, pnl, toCents, volumeError } from "../../lib/money";
 import type { Api } from "../api";
 import type { SocketHandlers } from "../socket";
-import { fail, findInstrument, instruments, now, PriceFeed } from "./prices";
+import { fail, findInstrument, instruments, now, PriceFeed, TICK_MS } from "./prices";
 import type {
   Account,
-  Instrument,
   LoginRequest,
   Order,
   OrderAccepted,
@@ -18,23 +17,12 @@ import type {
 
 const TOKEN = "mock-access-token";
 const LEVERAGE = 100;
-const TICK_MS = 250;
 const TICKS_PER_ACCOUNT_UPDATE = 4;
 const FILL_DELAY_MS = 300;
 
 const opposite = (side: Side): Side => (side === "buy" ? "sell" : "buy");
 // A buy pays the ask, a sell gets the bid
 const fillPrice = (side: Side, quote: Quote) => (side === "buy" ? quote.ask : quote.bid);
-
-function checkVolume(volume: string, instrument: Instrument) {
-  const { min_volume, max_volume, volume_step } = instrument;
-  if (!/^\d+(\.\d+)?$/.test(volume)) fail("INVALID_REQUEST", "volume must be a decimal string");
-  const lots = new Decimal(volume);
-  if (lots.lessThan(min_volume) || lots.greaterThan(max_volume))
-    fail("INVALID_REQUEST", `volume must be between ${min_volume} and ${max_volume}`);
-  if (!lots.modulo(volume_step).isZero())
-    fail("INVALID_REQUEST", `volume must be a multiple of ${volume_step}`);
-}
 
 // Pretends to be the server, so the terminal can run without one.
 export class MockServer implements Api {
@@ -55,6 +43,7 @@ export class MockServer implements Api {
   async login({ email, password }: LoginRequest) {
     if (email !== "demo@example.com" || password !== "demo-password")
       fail("INVALID_CREDENTIALS", "Wrong email or password");
+    this.prices.buildHistory();
     return { access_token: TOKEN, refresh_token: "mock-refresh-token", expires_in: 900 };
   }
 
@@ -63,10 +52,16 @@ export class MockServer implements Api {
     return instruments;
   }
 
+  async getCandles(token: string, symbol: string) {
+    this.checkToken(token);
+    return this.prices.history(findInstrument(symbol).symbol);
+  }
+
   async placeOrder(token: string, request: OrderRequest, idempotencyKey: string) {
     this.checkToken(token);
     return this.once(idempotencyKey, request, () => {
-      checkVolume(request.volume, findInstrument(request.symbol));
+      const error = volumeError(request.volume, findInstrument(request.symbol));
+      if (error) fail("INVALID_REQUEST", error);
       if (!this.canAfford(request)) fail("INSUFFICIENT_MARGIN", "Not enough free margin");
 
       const order = this.createOrder(request);
@@ -249,10 +244,10 @@ export class MockServer implements Api {
       account_id: "acc_1",
       currency: "USD",
       leverage: LEVERAGE,
-      balance: formatMoney(this.balance),
-      equity: formatMoney(equity),
-      margin: formatMoney(margin),
-      free_margin: formatMoney(equity.minus(margin)),
+      balance: toCents(this.balance),
+      equity: toCents(equity),
+      margin: toCents(margin),
+      free_margin: toCents(equity.minus(margin)),
     };
   }
 

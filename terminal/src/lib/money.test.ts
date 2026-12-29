@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marginFor, pnl, spreadPoints } from "./money";
+import { formatMoney, marginFor, pnl, spreadPoints, volumeError } from "./money";
 
 const eurusd = { base_currency: "EUR", quote_currency: "USD", contract_size: "100000" };
 const gbpusd = { base_currency: "GBP", quote_currency: "USD", contract_size: "100000" };
@@ -56,5 +56,34 @@ describe("spreadPoints", () => {
   it("counts in the last decimal place", () => {
     expect(spreadPoints("1.08440", "1.08452", 5)).toBe(12);
     expect(spreadPoints("149.820", "149.834", 3)).toBe(14);
+  });
+});
+
+describe("formatMoney", () => {
+  it.each([
+    ["10000.00", "10,000.00"],
+    ["1084670", "1,084,670.00"],
+    ["999.99", "999.99"],
+    ["0", "0.00"],
+    ["-123456.7", "-123,456.70"],
+    ["-1234.5", "-1,234.50"],
+    ["-0.001", "0.00"],
+  ])("shows %s as %s", (amount, shown) => {
+    expect(formatMoney(amount)).toBe(shown);
+  });
+});
+
+describe("volumeError", () => {
+  const instrument = {
+    ...eurusd, symbol: "EURUSD", digits: 5,
+    min_volume: "0.01", max_volume: "50.00", volume_step: "0.01",
+  };
+
+  it.each(["0.01", "0.10", "1", "50", "50.00"])("accepts %s", (volume) => {
+    expect(volumeError(volume, instrument)).toBe("");
+  });
+
+  it.each(["", "0", "0.001", "0.015", "50.01", "-1", "1e1", "abc"])("refuses %j", (volume) => {
+    expect(volumeError(volume, instrument)).toBe("Enter 0.01 to 50.00 lots, in steps of 0.01");
   });
 });

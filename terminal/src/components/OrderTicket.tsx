@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import Decimal from "decimal.js";
 import { RequestError } from "../api/types";
 import type { OrderRequest, OrderUpdate, Side } from "../api/types";
-import { marginFor } from "../lib/money";
+import { formatMoney, marginFor, volumeError } from "../lib/money";
 import { useStore } from "../lib/store";
 
 const decimal = "\\d+(\\.\\d+)?";
@@ -56,16 +56,17 @@ export function OrderTicket() {
   const [sent, setSent] = useState<{ id: string; label: string } | null>(null);
 
   const label = `${side === "buy" ? "Buy" : "Sell"} ${volume} ${symbol}`;
-  const validVolume = new RegExp(`^${decimal}$`).test(volume);
+  const invalid = instrument ? volumeError(volume, instrument) : "";
   const price = side === "buy" ? quote?.ask : quote?.bid;
   const margin =
-    instrument && account && price && validVolume
+    instrument && account && price && !invalid
       ? marginFor(instrument, volume, price, account.leverage)
       : null;
   const tooMuch = margin && account && new Decimal(margin).greaterThan(account.free_margin);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (invalid) return;
     setBusy(true);
     setError("");
     setSent(null);
@@ -84,7 +85,7 @@ export function OrderTicket() {
       <h2>New {symbol} order</h2>
       <form onSubmit={submit}>
         <div className="sides">
-          {(["buy", "sell"] as const).map((option) => (
+          {(["sell", "buy"] as const).map((option) => (
             <button
               key={option}
               type="button"
@@ -92,7 +93,7 @@ export function OrderTicket() {
               aria-pressed={side === option}
               onClick={() => setSide(option)}
             >
-              {option === "buy" ? "Buy" : "Sell"}
+              {option === "buy" ? `Buy ${quote?.ask ?? ""}` : `Sell ${quote?.bid ?? ""}`}
             </button>
           ))}
         </div>
@@ -100,17 +101,22 @@ export function OrderTicket() {
           Volume (lots)
           <input
             name="volume"
-            inputMode="decimal"
-            pattern={decimal}
-            title="A number such as 0.10"
-            required
+            type="number"
+            min={instrument?.min_volume}
+            max={instrument?.max_volume}
+            step={instrument?.volume_step}
+            aria-invalid={invalid !== ""}
+            aria-describedby="volume-error"
             value={volume}
             onChange={(event) => setVolume(event.target.value)}
           />
         </label>
-        {/* The key empties these on a symbol change: a EURUSD stop makes no sense for USDJPY */}
-        <fieldset key={symbol}>
-          <legend>Optional, saved but not enforced yet</legend>
+        {invalid && <p id="volume-error" className="error">{invalid}</p>}
+        {/* The key empties these on a symbol change: a EURUSD stop makes no sense for USDJPY.
+            A closed section would hide a bad price, so open it when the browser finds one. */}
+        <details key={symbol} onInvalidCapture={(event) => (event.currentTarget.open = true)}>
+          <summary>Advanced (SL / TP / slippage)</summary>
+          <p className="hint">Saved but not enforced yet</p>
           <label>
             Stop loss
             <input name="stop_loss" inputMode="decimal" pattern={decimal} title="A price" />
@@ -123,12 +129,12 @@ export function OrderTicket() {
             Max slippage (points)
             <input name="slippage" inputMode="numeric" pattern="\d+" title="A whole number" />
           </label>
-        </fieldset>
+        </details>
         <p className="margin">
-          Margin required <b>{margin ? `${margin} ${account?.currency}` : "-"}</b>
+          Margin required <b>{margin ? `${formatMoney(margin)} ${account?.currency}` : "-"}</b>
         </p>
         {tooMuch && <p className="warning">This is more than your free margin.</p>}
-        <button className={`send ${side}`} disabled={busy || !connected}>{label}</button>
+        <button className={`send ${side}`} disabled={busy || !connected || invalid !== ""}>{label}</button>
         <div role="status">
           {error && <p className="error">{error}</p>}
           {sent && <p>{sent.label} {resultText(orders[sent.id])}</p>}

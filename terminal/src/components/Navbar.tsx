@@ -1,3 +1,4 @@
+import { formatMoney } from "../lib/money";
 import { useStore } from "../lib/store";
 
 const statusText = { open: "Connected", connecting: "Connecting", closed: "Disconnected" };
@@ -15,15 +16,15 @@ export function Navbar() {
         <dl>
           <div>
             <dt>Balance</dt>
-            <dd>{account.balance} {account.currency}</dd>
+            <dd>{formatMoney(account.balance)} {account.currency}</dd>
           </div>
           <div>
             <dt>Equity</dt>
-            <dd>{account.equity} {account.currency}</dd>
+            <dd>{formatMoney(account.equity)} {account.currency}</dd>
           </div>
           <div>
             <dt>Free margin</dt>
-            <dd>{account.free_margin} {account.currency}</dd>
+            <dd>{formatMoney(account.free_margin)} {account.currency}</dd>
           </div>
         </dl>
       )}

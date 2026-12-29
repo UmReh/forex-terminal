@@ -5,6 +5,7 @@ import type { SocketStatus } from "../api/socket";
 import { RequestError } from "../api/types";
 import type {
   Account,
+  Candle,
   Instrument,
   OrderAccepted,
   OrderRequest,
@@ -14,7 +15,6 @@ import type {
   ServerMessage,
 } from "../api/types";
 import { addTick } from "./candles";
-import type { Candle } from "./candles";
 import { pnl } from "./money";
 
 // Arrival time by our own clock, so a wrong clock on either side cannot make prices look stale
@@ -55,10 +55,11 @@ const loggedOut: State = {
 const received = (quote: Quote): LiveQuote => ({ ...quote, receivedAt: Date.now() });
 
 // Keeps P&L moving between server updates. The next position.updated replaces it.
-function revalue(state: State, quote: Quote): Position[] {
-  const instrument = state.instruments.find(({ symbol }) => symbol === quote.symbol);
+function revalue(state: State, quotes: Record<string, LiveQuote>): Position[] {
   return state.positions.map((position) => {
-    if (!instrument || position.symbol !== quote.symbol) return position;
+    const quote = quotes[position.symbol];
+    const instrument = state.instruments.find(({ symbol }) => symbol === position.symbol);
+    if (!quote || !instrument) return position;
     const { side, volume, open_price } = position;
     const current_price = side === "buy" ? quote.bid : quote.ask;
     const unrealized_pnl = pnl(instrument, side, volume, open_price, current_price);
@@ -73,6 +74,20 @@ function updatePosition(positions: Position[], changed: Position): Position[] {
   return positions.map((position) => (isChanged(position) ? changed : position));
 }
 
+// Prices show only the newest quote, but candles need every tick for their high and low
+function applyQuotes(state: State, batch: LiveQuote[]): Partial<State> {
+  const newest = Object.fromEntries(batch.map((quote) => [quote.symbol, quote]));
+  const candles = { ...state.candles };
+  for (const quote of batch) {
+    candles[quote.symbol] = addTick(candles[quote.symbol] ?? [], quote);
+  }
+  return {
+    quotes: { ...state.quotes, ...newest },
+    positions: revalue(state, newest),
+    candles,
+  };
+}
+
 // Returns only the parts of the state that the message changes
 function applyMessage(state: State, message: ServerMessage): Partial<State> {
   switch (message.type) {
@@ -82,15 +97,6 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
         quotes: Object.fromEntries(message.data.quotes.map((q) => [q.symbol, received(q)])),
         orders: Object.fromEntries(message.data.orders.map((o) => [o.order_id, o])),
         positions: message.data.positions,
-      };
-    case "quote":
-      return {
-        quotes: { ...state.quotes, [message.data.symbol]: received(message.data) },
-        positions: revalue(state, message.data),
-        candles: {
-          ...state.candles,
-          [message.data.symbol]: addTick(state.candles[message.data.symbol] ?? [], message.data),
-        },
       };
     case "order.updated":
       return { orders: { ...state.orders, [message.data.order_id]: message.data } };
@@ -103,7 +109,11 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
   }
 }
 
+const SCREEN_UPDATE_MS = 250;
+
 let disconnect = () => {};
+// Quotes that arrived since the last screen update
+let waiting: LiveQuote[] = [];
 // An order we sent without learning whether the server got it
 let unconfirmed: { request: string; key: string } | null = null;
 
@@ -115,11 +125,35 @@ export const useStore = create<State & Actions>((set, get) => ({
     const instruments = await api.getInstruments(access_token);
     const symbols = instruments.map((instrument) => instrument.symbol);
 
-    set({ token: access_token, instruments, symbol: symbols[0] });
-    disconnect = connect(access_token, symbols, {
+    const history = await Promise.all(symbols.map((s) => api.getCandles(access_token, s)));
+    const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
+
+    const showQuotes = () => {
+      if (waiting.length === 0) return;
+      const batch = waiting;
+      waiting = [];
+      set((state) => applyQuotes(state, batch));
+    };
+
+    set({ token: access_token, instruments, symbol: symbols[0], candles });
+    const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
+    const closeSocket = connect(access_token, symbols, {
       onStatus: (status) => set({ status }),
-      onMessage: (message) => set((state) => applyMessage(state, message)),
+      onMessage(message) {
+        if (message.type === "quote") {
+          waiting.push(received(message.data));
+          return;
+        }
+        // Older quotes first, so they cannot overwrite the server's newer P&L
+        showQuotes();
+        set((state) => applyMessage(state, message));
+      },
     });
+    disconnect = () => {
+      clearInterval(timer);
+      closeSocket();
+      waiting = [];
+    };
   },
 
   logout() {

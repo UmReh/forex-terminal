@@ -199,6 +199,74 @@
         }
       }
     },
+    "/candles": {
+      "get": {
+        "operationId": "listCandles",
+        "summary": "Price history",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "EURUSD"
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Timeframe"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many candles to return",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 120
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest candles, oldest first. The last one is still changing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "candles"
+                  ],
+                  "properties": {
+                    "candles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Candle"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/orders": {
       "post": {
         "operationId": "placeOrder",
@@ -763,6 +831,62 @@
             "description": "Volume must be a multiple of this",
             "examples": [
               "0.01"
+            ]
+          }
+        }
+      },
+      "Timeframe": {
+        "type": "string",
+        "enum": [
+          "M1"
+        ],
+        "description": "M1 is one minute"
+      },
+      "Candle": {
+        "type": "object",
+        "required": [
+          "time",
+          "open",
+          "high",
+          "low",
+          "close"
+        ],
+        "properties": {
+          "time": {
+            "type": "string",
+            "description": "Start of the candle",
+            "format": "date-time"
+          },
+          "open": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "First bid",
+            "examples": [
+              "1.08440"
+            ]
+          },
+          "high": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Highest bid",
+            "examples": [
+              "1.08471"
+            ]
+          },
+          "low": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Lowest bid",
+            "examples": [
+              "1.08425"
+            ]
+          },
+          "close": {
+            "type": "string",
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "description": "Last bid",
+            "examples": [
+              "1.08452"
             ]
           }
         }

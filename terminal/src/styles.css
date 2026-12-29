@@ -114,7 +114,7 @@ button:disabled {
 
 .terminal {
   display: grid;
-  grid-template: auto minmax(0, 1fr) 220px / 400px minmax(0, 1fr) 270px;
+  grid-template: auto minmax(0, 1fr) 200px / 400px minmax(0, 1fr) 270px;
   grid-template-areas:
     "navbar navbar navbar"
     "market-watch chart order"
@@ -133,6 +133,7 @@ button:disabled {
 
 .market-watch {
   grid-area: market-watch;
+  align-self: start;
 }
 
 .terminal .chart {
@@ -259,33 +260,27 @@ td:first-child {
   font-size: 12px;
 }
 
-.price {
-  padding: 2px 3px;
-  border-radius: 3px;
-}
-
 .price b {
   font-size: 20px;
 }
 
+/* step-end holds the colour, then drops it, so nothing fades */
 .price.up {
-  animation: flash-up 600ms ease-out;
+  animation: price-up 500ms step-end;
 }
 
 .price.down {
-  animation: flash-down 600ms ease-out;
+  animation: price-down 500ms step-end;
 }
 
-@keyframes flash-up {
+@keyframes price-up {
   from {
-    background: #45c08f40;
     color: var(--up);
   }
 }
 
-@keyframes flash-down {
+@keyframes price-down {
   from {
-    background: #f2747440;
     color: var(--down);
   }
 }
@@ -302,18 +297,12 @@ td:first-child {
   width: 100%;
 }
 
-.order fieldset {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
+.order summary {
+  cursor: pointer;
 }
 
-.order legend {
-  padding: 0 0 6px;
-  color: var(--muted);
-  font-size: 12px;
+.order details > * + * {
+  margin-top: 6px;
 }
 
 .sides {

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { CandlestickSeries, createChart } from "lightweight-charts";
 import type { AutoscaleInfoProvider, ISeriesApi, UTCTimestamp } from "lightweight-charts";
-import type { Candle } from "../lib/candles";
+import type { Candle } from "../api/types";
 import { useStore } from "../lib/store";
 
 const up = "#45c08f";
@@ -12,7 +12,7 @@ const noCandles: Candle[] = [];
 
 // The chart library only draws JS numbers. These are for pixels, never for calculations.
 const toPoint = (candle: Candle) => ({
-  time: candle.time as UTCTimestamp,
+  time: (Date.parse(candle.time) / 1000) as UTCTimestamp,
   open: Number(candle.open),
   high: Number(candle.high),
   low: Number(candle.low),
@@ -29,7 +29,7 @@ function newChart(container: HTMLElement) {
     },
     grid: { vertLines: { color: line }, horzLines: { color: line } },
     rightPriceScale: { borderColor: line },
-    timeScale: { borderColor: line, timeVisible: true, secondsVisible: false, barSpacing: 12 },
+    timeScale: { borderColor: line, timeVisible: true, secondsVisible: false, barSpacing: 6, rightOffset: 3 },
   });
   const colours = { upColor: up, wickUpColor: up, downColor: down, wickDownColor: down };
   return { chart, series: chart.addSeries(CandlestickSeries, { ...colours, borderVisible: false }) };

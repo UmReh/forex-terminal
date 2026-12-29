@@ -110,6 +110,14 @@ export interface Quote {
   ts: string;
 }
 
+export interface Candle {
+  time: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+}
+
 export type OrderUpdate = Pick<
   Order,
   "order_id" | "status" | "filled_volume" | "avg_price"

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Decimal from "decimal.js";
 
-// Flashes on change. The two digits traders watch, the pips, are drawn larger.
+// Turns green or red for a moment on change. The two digits traders watch, the pips, are drawn larger.
 export function Price({ value }: { value: string }) {
   const [shown, setShown] = useState({ value, flash: "" });
 

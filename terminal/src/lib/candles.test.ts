@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { addTick } from "./candles";
-import type { Candle } from "./candles";
+import type { Candle } from "../api/types";
 
 const tick = (time: string, bid: string) => ({ ts: `2026-12-15T${time}Z`, bid });
 const build = (...ticks: ReturnType<typeof tick>[]) => ticks.reduce(addTick, [] as Candle[]);
-const nineThirty = Date.UTC(2026, 11, 15, 9, 30) / 1000;
+const nineThirty = "2026-12-15T09:30:00.000Z";
 
 it("builds one candle from the ticks of a minute", () => {
   const candles = build(
@@ -20,7 +20,7 @@ it("builds one candle from the ticks of a minute", () => {
 
 it("starts a new candle on the next minute", () => {
   const candles = build(tick("09:30:59.999", "1.08440"), tick("09:31:00.000", "1.08450"));
-  expect(candles.map((candle) => candle.time)).toEqual([nineThirty, nineThirty + 60]);
+  expect(candles.map((candle) => candle.time)).toEqual([nineThirty, "2026-12-15T09:31:00.000Z"]);
   expect(candles[1].open).toBe("1.08450");
 });
 
