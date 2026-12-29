@@ -140,7 +140,7 @@ export function OrderTicket() {
             A closed section would hide a bad price, so open it when the browser finds one. */}
         <details key={`${symbol} ${clears}`} onInvalidCapture={(event) => (event.currentTarget.open = true)}>
           <summary>Advanced (SL / TP / slippage)</summary>
-          <p className="hint">Saved but not enforced yet</p>
+          <p className="hint">Stop loss and take profit are saved but not enforced yet</p>
           <label>
             Stop loss
             <input name="stop_loss" inputMode="decimal" pattern={decimal} title="A price" />

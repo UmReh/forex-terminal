@@ -9,7 +9,7 @@ import type {
   Tokens,
 } from "./types";
 
-export const useMock = import.meta.env.VITE_USE_MOCK !== "0";
+export const useMock = import.meta.env.VITE_USE_MOCK === "1";
 export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 
 export interface Api {

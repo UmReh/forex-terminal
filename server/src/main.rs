@@ -38,6 +38,15 @@ async fn main() {
 async fn run() -> Result<(), Box<dyn Error>> {
     let config = Config::load()?;
     let db = db::connect(&config.database_url).await?;
+    match std::env::args().nth(1).as_deref() {
+        None => {}
+        Some("reset-demo") => {
+            db::reset_demo(&db).await?;
+            tracing::info!("Demo account reset to 10000.00 USD. Log in again to see it.");
+            return Ok(());
+        }
+        Some(other) => return Err(format!("Unknown command {other}. Try reset-demo.").into()),
+    }
 
     let instruments: Vec<Instrument> = sqlx::query_as("SELECT * FROM instruments")
         .fetch_all(&db)
@@ -49,7 +58,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         prices.add_history(symbol, sim::history(symbol, 120)).await;
     }
 
-    let lp = Arc::new(SimulatorLp::new());
+    let lp = Arc::new(SimulatorLp::new(config.fill_delay));
     let (follower, events) = (prices.clone(), lp.events());
     tokio::spawn(async move { follower.follow(events).await });
     lp.connect().await?;

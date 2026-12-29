@@ -1,5 +1,6 @@
 use std::env;
 use std::str::FromStr;
+use std::time::Duration;
 
 use chrono::TimeDelta;
 use rust_decimal::dec;
@@ -11,6 +12,7 @@ pub struct Config {
     pub port: u16,
     pub jwt_secret: String,
     pub price_rules: Rules,
+    pub fill_delay: Duration,
 }
 
 impl Config {
@@ -33,6 +35,7 @@ impl Config {
                 max_age: TimeDelta::milliseconds(optional("MAX_QUOTE_AGE_MS", 2000)?),
                 max_jump_percent: optional("MAX_JUMP_PERCENT", dec!(0.5))?,
             },
+            fill_delay: Duration::from_millis(optional("SIM_FILL_DELAY_MS", 300)?),
         })
     }
 }

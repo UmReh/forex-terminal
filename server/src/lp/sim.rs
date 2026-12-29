@@ -10,7 +10,6 @@ use super::{ClOrdId, LiquidityProvider, LpError, LpEvent, LpOrder, LpQuote};
 use crate::domain::types::{Candle, Side, Symbol, now, start_of_minute};
 
 const ID: &str = "simulator";
-const FILL_DELAY: Duration = Duration::from_millis(300);
 const TICKS_PER_MINUTE: usize = 75;
 
 // Symbol, bid and ask in points, decimal places
@@ -49,13 +48,15 @@ struct Market {
 pub struct SimulatorLp {
     market: Arc<Mutex<Market>>,
     events: broadcast::Sender<LpEvent>,
+    fill_delay: Duration,
 }
 
 impl SimulatorLp {
-    pub fn new() -> Self {
+    pub fn new(fill_delay: Duration) -> Self {
         Self {
             market: Arc::default(),
             events: broadcast::channel(1024).0,
+            fill_delay,
         }
     }
 }
@@ -107,11 +108,12 @@ impl LiquidityProvider for SimulatorLp {
             return Err(LpError::DuplicateOrder);
         }
         market.orders.insert(order.id.clone(), OrderState::Waiting);
-        tokio::spawn(fill(
-            self.market.clone(),
-            self.events.clone(),
-            order.clone(),
-        ));
+        let filling = fill(self.market.clone(), self.events.clone(), order.clone());
+        let delay = self.fill_delay;
+        tokio::spawn(async move {
+            sleep(delay).await;
+            filling.await;
+        });
         Ok(())
     }
 
@@ -173,7 +175,6 @@ async fn tick(market: Arc<Mutex<Market>>, events: broadcast::Sender<LpEvent>, sy
 }
 
 async fn fill(market: Arc<Mutex<Market>>, events: broadcast::Sender<LpEvent>, order: LpOrder) {
-    sleep(FILL_DELAY).await;
     let mut market = market.lock().await;
     let Some(price) = market.prices.get(&order.symbol).copied() else {
         return;
@@ -238,7 +239,7 @@ mod tests {
     use super::*;
 
     async fn connected() -> SimulatorLp {
-        let lp = SimulatorLp::new();
+        let lp = SimulatorLp::new(Duration::from_millis(300));
         lp.connect().await.unwrap();
         lp.subscribe(&["EURUSD".into()]).await.unwrap();
         lp
@@ -363,7 +364,7 @@ mod tests {
 
     #[tokio::test]
     async fn needs_a_connection() {
-        let lp = SimulatorLp::new();
+        let lp = SimulatorLp::new(Duration::from_millis(300));
         assert_eq!(lp.send_order(&order("a")).await, Err(LpError::NotConnected));
         assert_eq!(
             lp.subscribe(&["EURUSD".into()]).await,

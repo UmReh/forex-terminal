@@ -429,3 +429,38 @@ async fn the_ledger_cannot_be_rewritten() {
         assert!(error.to_string().contains("permission denied"), "{error}");
     }
 }
+
+#[tokio::test]
+async fn reset_clears_the_demo_account_and_nothing_else() {
+    let desk = Desk::open().await;
+    desk.order(market("buy", "0.10")).await;
+    desk.fill(dec!(1.08451)).await;
+    let positions = desk.get("/positions").await;
+    desk.close(positions["positions"][0]["position_id"].as_str().unwrap())
+        .await;
+    desk.fill(dec!(1.08441)).await;
+    assert_ne!(desk.get("/account").await["balance"], "10000.00");
+    sqlx::raw_sql(
+        "INSERT INTO users (email, password_hash) VALUES ('other@example.com', '');
+         INSERT INTO accounts (user_id, currency, leverage)
+         SELECT user_id, 'USD', 100 FROM users WHERE email = 'other@example.com';
+         INSERT INTO ledger (account_id, amount, reason) SELECT account_id, 5, 'deposit'
+         FROM accounts JOIN users USING (user_id) WHERE email = 'other@example.com'",
+    )
+    .execute(&desk.state.db)
+    .await
+    .unwrap();
+
+    crate::db::reset_demo(&desk.state.db).await.unwrap();
+    assert_eq!(desk.get("/account").await["balance"], "10000.00");
+    assert_eq!(desk.get("/orders").await["orders"], json!([]));
+    assert_eq!(desk.get("/positions").await["positions"], json!([]));
+    assert_eq!(desk.count("SELECT count(*) FROM ledger").await, 2);
+    // And the ledger is append-only again
+    assert!(
+        sqlx::query("DELETE FROM ledger")
+            .execute(&desk.state.db)
+            .await
+            .is_err()
+    );
+}

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{Connection, PgConnection, PgPool};
+use uuid::Uuid;
 
 pub async fn connect(url: &str) -> Result<PgPool, String> {
     // A single connection first: unlike the pool, it reports why it failed
@@ -19,6 +20,38 @@ pub async fn connect(url: &str) -> Result<PgPool, String> {
         .connect(url)
         .await
         .map_err(|error| format!("Cannot connect to the database: {error}"))
+}
+
+// Wipes the trading history of the demo user, and of nobody else. The ledger and audit log are
+// append-only, so the right to change them exists only inside this transaction.
+pub async fn reset_demo(db: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    let account_id: Uuid = sqlx::query_scalar(
+        "SELECT account_id FROM accounts JOIN users USING (user_id)
+         WHERE email = 'demo@example.com' FOR UPDATE",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    sqlx::query("GRANT UPDATE, DELETE ON ledger, audit_log TO CURRENT_USER")
+        .execute(&mut *tx)
+        .await?;
+    // Rows that point at others go first
+    for step in [
+        "DELETE FROM audit_log WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = $1)",
+        "DELETE FROM executions WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = $1)",
+        "DELETE FROM idempotency_keys WHERE account_id = $1",
+        "DELETE FROM ledger WHERE account_id = $1",
+        "DELETE FROM orders WHERE account_id = $1",
+        "DELETE FROM positions WHERE account_id = $1",
+        "INSERT INTO ledger (account_id, amount, reason) VALUES ($1, 10000.00, 'deposit')",
+    ] {
+        sqlx::query(step).bind(account_id).execute(&mut *tx).await?;
+    }
+    sqlx::query("REVOKE UPDATE, DELETE ON ledger, audit_log FROM CURRENT_USER")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
 }
 
 // Puts every table in PostgreSQL's temporary schema, which vanishes with the connection. Tests
