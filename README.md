@@ -116,7 +116,7 @@ The server tests need `server/.env`. They use temporary tables and leave the dem
 | `server/src/api` | REST and WebSocket endpoints |
 | `server/src/domain` | Order states and money maths |
 | `server/src/lp` | Liquidity provider trait and simulator |
-| `server/src/prices.rs`, `server/src/trading.rs` | Price rules, orders and positions |
+| `server/src/prices.rs`, `server/src/trading` | Price rules, orders and positions |
 | `server/migrations` | Database tables |
 | `terminal/src/api` | Server and mock clients behind one interface |
 | `terminal/src/lib` | Money maths, candles and the store |

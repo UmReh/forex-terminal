@@ -18,7 +18,7 @@ After a dropped connection the terminal retries after 1, 2, 4 and up to 30 secon
 
 ## One server crate, split into modules
 
-The assignment suggests several crates. The server is one crate whose modules follow the same lines: `domain`, `lp`, `prices` and `api`. One crate is quicker to build and easier to follow at this size. The modules can become crates later, because `domain` and `lp` do not depend on `api`.
+The assignment suggests several crates. The server is one crate whose modules follow the same lines: `domain`, `lp`, `prices`, `trading` and `api`. One crate is quicker to build and easier to follow at this size. The modules can become crates later, because `domain` and `lp` do not depend on `api`.
 
 ## Sessions use two tokens
 
