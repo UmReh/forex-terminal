@@ -11,6 +11,7 @@ mod prices;
 mod trading;
 
 use std::error::Error;
+use std::io::ErrorKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -87,9 +88,20 @@ async fn run() -> Result<(), Box<dyn Error>> {
         last_seq: Arc::default(),
     };
 
-    // This machine only: the demo is not meant to be reachable from the network
-    let listener = TcpListener::bind(("127.0.0.1", config.port)).await?;
+    let listener = listen(config.port).await?;
     tracing::info!("Listening on http://{}", listener.local_addr()?);
     axum::serve(listener, api::router(state)).await?;
     Ok(())
+}
+
+// This machine only: the demo is not meant to be reachable from the network
+async fn listen(port: u16) -> Result<TcpListener, String> {
+    TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|error| match error.kind() {
+            ErrorKind::AddrInUse => format!(
+                "Port {port} is already in use. Stop the other program or change PORT in server/.env."
+            ),
+            _ => format!("Cannot listen on port {port}: {error}"),
+        })
 }
