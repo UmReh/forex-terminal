@@ -29,3 +29,13 @@ it("turns an error response into a RequestError", async () => {
   const result = server.closePosition("token-1", "pos_1", "key-1");
   await expect(result).rejects.toMatchObject({ code: error.code, requestId: "req_77" });
 });
+
+it("logs out although the reply has no body", async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  await server.logout("token-1", "refresh-1");
+  const [url, init] = fetch.mock.calls[0];
+  expect(url).toMatch(/\/api\/v1\/auth\/logout$/);
+  expect(init.headers).toMatchObject({ Authorization: "Bearer token-1" });
+  expect(JSON.parse(init.body as string)).toEqual({ refresh_token: "refresh-1" });
+});

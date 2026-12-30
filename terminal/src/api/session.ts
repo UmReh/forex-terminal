@@ -12,6 +12,10 @@ interface Hooks {
   onEnded(): void;
 }
 
+// The user is logged out here even if the server cannot be reached
+const endOnServer = (token: string, refreshToken: string) =>
+  void api.logout(token, refreshToken).catch(() => {});
+
 // Keeps the user logged in by getting new tokens before, or right after, the old ones expire
 export function createSession({ getToken, setToken, onRenewed, onEnded }: Hooks) {
   let refreshToken: string | null = null;
@@ -29,7 +33,10 @@ export function createSession({ getToken, setToken, onRenewed, onEnded }: Hooks)
   async function requestTokens(oldToken: string): Promise<boolean> {
     try {
       const tokens = await api.refresh(oldToken);
-      if (refreshToken !== oldToken) return false; // Logged out meanwhile
+      if (refreshToken !== oldToken) {
+        endOnServer(tokens.access_token, tokens.refresh_token); // Logged out meanwhile
+        return false;
+      }
       saveTokens(tokens);
       onRenewed();
       return true;
@@ -71,11 +78,13 @@ export function createSession({ getToken, setToken, onRenewed, onEnded }: Hooks)
     }
   }
 
-  function clear() {
+  function end() {
+    const token = getToken();
+    if (token && refreshToken) endOnServer(token, refreshToken);
     clearTimeout(renewTimer);
     refreshToken = null;
     renewing = null;
   }
 
-  return { saveTokens, renewSoon, withToken, clear };
+  return { saveTokens, renewSoon, withToken, end };
 }

@@ -193,7 +193,7 @@ export const useStore = create<State & Actions>((set, get) => {
 
     logout() {
       disconnect();
-      session.clear();
+      session.end();
       unconfirmed = null;
       set(loggedOut);
     },

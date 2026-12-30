@@ -55,6 +55,14 @@ it("clears everything on logout", async () => {
   expect(state()).toMatchObject({ token: null, status: "closed", account: null, quotes: {} });
 });
 
+it("ends the session on the server too, and logs out even without a reply", async () => {
+  await login();
+  const logout = vi.spyOn(api, "logout").mockRejectedValue(new TypeError("Failed to fetch"));
+  state().logout();
+  expect(logout.mock.calls).toEqual([["mock-access-token", "mock-refresh-token"]]);
+  expect(state().token).toBeNull();
+});
+
 it("opens a position, moves its P&L with each quote, and removes it on close", async () => {
   vi.spyOn(Math, "random").mockReturnValue(0.5); // price stands still
   await login();
@@ -215,7 +223,9 @@ it("stays logged out when a refresh finishes after logout", async () => {
   vi.spyOn(api, "refresh").mockReturnValue(new Promise((resolve) => (finish = resolve)));
   await vi.advanceTimersByTimeAsync(840_000);
   state().logout();
+  const logout = vi.spyOn(api, "logout");
   finish(newTokens);
   await vi.advanceTimersByTimeAsync(0);
+  expect(logout.mock.calls).toEqual([["mock-access-token", "second"]]);
   expect(state()).toMatchObject({ token: null, status: "closed" });
 });

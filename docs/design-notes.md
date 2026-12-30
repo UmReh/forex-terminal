@@ -22,7 +22,7 @@ The assignment suggests several crates. The server is one crate whose modules fo
 
 ## Sessions use two tokens
 
-The access token is a JWT that lasts 15 minutes. The server checks it without asking the database, so it cannot be taken back early, which is why it is short. The refresh token lasts 30 days, works once, and is stored only as a hash. If a used one comes back, someone probably copied it, so the server ends all of that user's sessions.
+The access token is a JWT that lasts 15 minutes. The server checks it without asking the database, so it cannot be taken back early, which is why it is short. The refresh token lasts 30 days, works once, and is stored only as a hash. If a used one comes back, someone probably copied it, so the server ends all of that user's sessions. Logging out deletes the refresh token on the server.
 
 The terminal gets new tokens a minute before the old one expires, and reconnects its WebSocket with the new one. If a request still gets a 401, it refreshes once and sends the same request again, with the same `Idempotency-Key`. Requests that fail together share one refresh, because a refresh token used twice would end the session.
 

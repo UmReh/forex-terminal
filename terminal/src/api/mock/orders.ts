@@ -50,6 +50,8 @@ export class MockServer implements Api {
     return this.tokens();
   }
 
+  async logout() {}
+
   async getInstruments(token: string) {
     this.checkToken(token);
     return instruments;

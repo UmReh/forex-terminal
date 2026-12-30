@@ -15,6 +15,7 @@ export const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
 export interface Api {
   login(credentials: LoginRequest): Promise<Tokens>;
   refresh(refreshToken: string): Promise<Tokens>;
+  logout(token: string, refreshToken: string): Promise<void>;
   getInstruments(token: string): Promise<Instrument[]>;
   getCandles(token: string, symbol: string): Promise<Candle[]>;
   placeOrder(token: string, order: OrderRequest, idempotencyKey: string): Promise<OrderAccepted>;
@@ -28,6 +29,7 @@ async function request(method: string, path: string, headers: HeadersInit, body?
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
+  if (response.status === 204) return;
   const result = await response.json();
   if (!response.ok) throw new RequestError(result.error);
   return result;
@@ -40,6 +42,9 @@ export const server: Api = {
 
   refresh: (refreshToken) =>
     request("POST", "/auth/refresh", {}, { refresh_token: refreshToken }),
+
+  logout: (token, refreshToken) =>
+    request("POST", "/auth/logout", bearer(token), { refresh_token: refreshToken }),
 
   getInstruments: async (token) =>
     (await request("GET", "/instruments", bearer(token))).instruments,
