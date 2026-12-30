@@ -232,7 +232,7 @@ impl Client {
         self.send("account.updated", account).await
     }
 
-    // shortcut: one database read per client per second, keep positions in memory for many clients
+    // One database read per client per second. Many clients would need positions kept in memory.
     async fn send_values(&mut self) -> Result<(), Disconnected> {
         let Overview { account, positions } = match self.state.trading.overview(self.user_id).await
         {

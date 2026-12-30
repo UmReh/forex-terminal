@@ -113,7 +113,6 @@ export class PriceFeed {
     }
   }
 
-  // One random step
   move(symbol: string): Quote {
     const quote = this.movePrice(this.quote(symbol));
     this.quotes.set(symbol, quote);
@@ -121,7 +120,7 @@ export class PriceFeed {
     return quote;
   }
 
-  // shortcut: high and low cover the mock's history and lifetime, not the UTC day; the real server resets them
+  // High and low never reset here. The real server starts them again each UTC day.
   private movePrice(quote: Quote): Quote {
     const { digits } = findInstrument(quote.symbol);
     const move = new Decimal(randomStep()).dividedBy(new Decimal(10).pow(digits));

@@ -279,8 +279,6 @@ export class MockServer implements Api {
     return { ...position, current_price, unrealized_pnl };
   }
 
-  // Small helpers
-
   private tokens() {
     return { access_token: TOKEN, refresh_token: "mock-refresh-token", expires_in: 900 };
   }

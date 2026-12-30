@@ -358,7 +358,7 @@ impl Trading {
             );
             return Err(AppError::Internal(problem));
         }
-        // shortcut: whole fills only, add partial fills with the first provider that sends them
+        // Whole fills only: the simulator never fills part of an order
         if volume != order.volume {
             return Err(AppError::Internal(format!(
                 "order {order_id} was partly filled"
