@@ -77,7 +77,7 @@ This deletes the orders, positions, ledger and audit log of both demo accounts.
 
 ## Demo video
 
-`forex-terminal-demo.mp4` (3 minutes, no sound) is sent separately, because videos are not kept in this repo.
+`forex-terminal-demo.mp4` (1.5 minutes, no sound) is sent separately, because videos are not kept in this repo.
 
 | Time | Scene |
 |---|---|
@@ -85,13 +85,8 @@ This deletes the orders, positions, ledger and audit log of both demo accounts.
 | 0:14 | Live prices, and the chart follows the chosen symbol |
 | 0:32 | Buy EURUSD and sell GBPUSD, with live P&L and free margin |
 | 0:57 | Close a position, and the balance changes |
-| 1:02 | A trade from a PowerShell script appears in the app |
-| 1:11 | The same order sent twice with one `Idempotency-Key` opens one position |
-| 1:32 | The server restarts with 4-second fills and is killed in the middle of an order |
-| 2:04 | After a restart the app reconnects, and the order is not lost or doubled |
-| 2:24 | The endpoints in `docs/openapi.json` |
-| 2:33 | Server tests |
-| 2:45 | Terminal tests |
+| 1:02 | Server tests |
+| 1:13 | Terminal tests |
 
 ## Settings
 
