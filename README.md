@@ -101,6 +101,13 @@ Open http://localhost:1420 and log in with `demo@example.com` and `demo-password
 
 To build an installer, run `pnpm tauri build`. It ends up in `terminal/src-tauri/target/release/bundle`.
 
+## Use
+
+- Click a symbol in the market watch to switch the chart and the order ticket.
+- Pick Sell or Buy, set the volume and send. Enter sends the order, Esc clears the ticket.
+- The ticket shows the margin an order needs before you send it.
+- Close a position from the table at the bottom.
+
 ## Trade without the terminal
 
 With the server running, from the main folder:
