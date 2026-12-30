@@ -41,7 +41,7 @@ A demo desktop trading terminal for EURUSD, GBPUSD and USDJPY, with a React and 
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
     app["Desktop app<br/>React + Tauri"] -->|"REST and WebSocket"| api
     script["place-trade script"] -->|REST| api
     subgraph server["Rust server"]
