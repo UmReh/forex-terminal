@@ -1,4 +1,4 @@
-# Demo video script
+# Demo script
 
 About 5 minutes. Say the text in quotes in your own words.
 

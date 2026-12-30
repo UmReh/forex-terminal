@@ -1,12 +1,65 @@
 # Forex Terminal
 
-A demo desktop trading terminal for EURUSD, GBPUSD and USDJPY. All prices are simulated and no real money is involved.
+A demo desktop trading terminal for EURUSD, GBPUSD and USDJPY, with a React and Tauri app and a Rust server.
 
-![The terminal with open positions](docs/screenshot.png)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-20232A?logo=react)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-Axum-000000?logo=rust)
+![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
 
-A React and Tauri terminal talks to a Rust server through a public REST and WebSocket API. The server keeps orders, positions and money in PostgreSQL.
+> **Demo only.** All prices are simulated and no real money is involved.
 
-## Run
+[![Preview of the terminal at three times normal speed](docs/demo.gif)](docs/demo.mp4)
+
+**[Watch the demo video](docs/demo.mp4)** (1.5 minutes, no sound)
+
+[Features](#features) | [Screenshots](#screenshots) | [How it works](#how-it-works) | [Run it](#run-it) | [Tests](#tests) | [Documentation](#documentation)
+
+## Features
+
+- **Live prices** over a WebSocket, with a one-minute candle chart for each symbol
+- **Market orders** that show the margin they need before you send them
+- **Live P&L**, equity and free margin, updated with every price
+- **No double orders.** Each order carries an `Idempotency-Key`, so sending it again after a lost reply is safe
+- **Survives a crash.** An order is saved before it is sent. After a restart the server asks what happened to it and never sends it again
+- **Reconnects by itself** and loads a fresh snapshot
+- **Exact money.** Prices and money are decimals everywhere, never floats
+- **Separate accounts.** One user cannot see or close another user's orders and positions
+- **One public API.** The app has no private route into the server, and a script can trade without it
+
+## Screenshots
+
+**Two open positions, with live P&L**
+
+![Market watch, GBPUSD chart, order ticket and two open positions](docs/screenshot.png)
+
+| Order filled, with its price on the chart | Login |
+|---|---|
+| ![A filled EURUSD buy order](docs/order.png) | ![Login screen](docs/login.png) |
+
+## How it works
+
+```mermaid
+flowchart LR
+    app["Desktop app<br/>React + Tauri"] -->|"REST and WebSocket"| api
+    script["place-trade script"] -->|REST| api
+    subgraph server["Rust server"]
+        api["api"] --> trading["trading<br/>orders, margin, P&L"]
+        api --> prices["prices<br/>markup, stale and jump checks"]
+        trading --> lp["lp<br/>price simulator"]
+        lp --> prices
+    end
+    trading --> db[("PostgreSQL")]
+```
+
+1. The simulator sends raw prices. The server drops old or strange ones, adds a markup and streams the rest to the app.
+2. An order is checked against the free margin, saved, and only then sent to the simulator.
+3. The fill opens or closes a position. The balance is the sum of a ledger that is only ever added to.
+
+The reasons behind these choices are in the [design notes](docs/design-notes.md).
+
+## Run it
 
 You need Node, pnpm, Rust and PostgreSQL 18, and on Windows the Visual Studio C++ Build Tools.
 
@@ -48,7 +101,7 @@ Open http://localhost:1420 and log in with `demo@example.com` and `demo-password
 
 To build an installer, run `pnpm tauri build`. It ends up in `terminal/src-tauri/target/release/bundle`.
 
-### Trade without the terminal
+## Trade without the terminal
 
 With the server running, from the main folder:
 
@@ -59,7 +112,7 @@ powershell -ExecutionPolicy Bypass -File scripts\place-trade.ps1 -Side buy -Volu
 
 Both accept an idempotency key as well: the fourth argument, or `-Key`. Sending the same key twice places one order.
 
-### Start again with 10,000.00 USD
+## Start again with 10,000.00 USD
 
 ```
 cd server
@@ -68,25 +121,18 @@ cargo run -- reset-demo
 
 This deletes the orders, positions, ledger and audit log of both demo accounts.
 
-## Use
+## Tests
 
-- Click a symbol in the market watch to switch the chart and the order ticket.
-- Pick Sell or Buy, set the volume and send. Enter sends the order, Esc clears the ticket.
-- The ticket shows the margin an order needs before you send it.
-- Close a position from the table at the bottom.
+```
+cd terminal
+pnpm test
+pnpm build
 
-## Demo video
+cd ../server
+cargo test
+```
 
-`forex-terminal-demo.mp4` (1.5 minutes, no sound) is sent separately, because videos are not kept in this repo.
-
-| Time | Scene |
-|---|---|
-| 0:00 | Login |
-| 0:14 | Live prices, and the chart follows the chosen symbol |
-| 0:32 | Buy EURUSD and sell GBPUSD, with live P&L and free margin |
-| 0:57 | Close a position, and the balance changes |
-| 1:02 | Server tests |
-| 1:13 | Terminal tests |
+There are 48 server tests and 85 terminal tests. The server tests need `server/.env`. They use temporary tables and leave the demo data alone.
 
 ## Settings
 
@@ -108,26 +154,32 @@ The server reads `server/.env`.
 | `MAX_JUMP_PERCENT` | `0.5` | Quotes that jump further are dropped |
 | `SIM_FILL_DELAY_MS` | `300` | How long the simulator takes to fill an order |
 
-## Test
+## Demo video
 
-```
-cd terminal
-pnpm test
-pnpm build
+[docs/demo.mp4](docs/demo.mp4)
 
-cd ../server
-cargo test
-```
+| Time | Scene |
+|---|---|
+| 0:00 | Login |
+| 0:14 | Live prices, and the chart follows the chosen symbol |
+| 0:32 | Buy EURUSD and sell GBPUSD, with live P&L and free margin |
+| 0:57 | Close a position, and the balance changes |
+| 1:02 | Server tests |
+| 1:13 | Terminal tests |
 
-The server tests need `server/.env`. They use temporary tables and leave the demo data alone.
+## Documentation
 
-## Layout
+| File | Contents |
+|---|---|
+| [docs/design-notes.md](docs/design-notes.md) | Design decisions and open questions |
+| [docs/openapi.json](docs/openapi.json) | The REST API |
+| [docs/websocket.md](docs/websocket.md) | The WebSocket messages |
+| [docs/demo-script.md](docs/demo-script.md) | A longer live demo, with the crash and the repeated order |
+
+## Project layout
 
 | Path | Contents |
 |---|---|
-| `docs/openapi.json`, `docs/websocket.md` | The API contract |
-| `docs/design-notes.md` | Design decisions and open questions |
-| `docs/demo-script.md` | Script for the demo video |
 | `server/src/api` | REST and WebSocket endpoints |
 | `server/src/domain` | Order states and money maths |
 | `server/src/lp` | Liquidity provider trait and simulator |
