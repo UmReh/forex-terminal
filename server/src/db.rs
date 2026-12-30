@@ -22,15 +22,15 @@ pub async fn connect(url: &str) -> Result<PgPool, String> {
         .map_err(|error| format!("Cannot connect to the database: {error}"))
 }
 
-// Wipes the trading history of the demo user, and of nobody else. The ledger and audit log are
+// Wipes the trading history of the two demo users, and of nobody else. The ledger and audit log are
 // append-only, so the right to change them exists only inside this transaction.
 pub async fn reset_demo(db: &PgPool) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
-    let account_id: Uuid = sqlx::query_scalar(
+    let account_ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT account_id FROM accounts JOIN users USING (user_id)
-         WHERE email = 'demo@example.com' FOR UPDATE",
+         WHERE email IN ('demo@example.com', 'demo2@example.com') FOR UPDATE",
     )
-    .fetch_one(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
 
     sqlx::query("GRANT UPDATE, DELETE ON ledger, audit_log TO CURRENT_USER")
@@ -38,15 +38,18 @@ pub async fn reset_demo(db: &PgPool) -> Result<(), sqlx::Error> {
         .await?;
     // Rows that point at others go first
     for step in [
-        "DELETE FROM audit_log WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = $1)",
-        "DELETE FROM executions WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = $1)",
-        "DELETE FROM idempotency_keys WHERE account_id = $1",
-        "DELETE FROM ledger WHERE account_id = $1",
-        "DELETE FROM orders WHERE account_id = $1",
-        "DELETE FROM positions WHERE account_id = $1",
-        "INSERT INTO ledger (account_id, amount, reason) VALUES ($1, 10000.00, 'deposit')",
+        "DELETE FROM audit_log WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = ANY($1))",
+        "DELETE FROM executions WHERE order_id IN (SELECT order_id FROM orders WHERE account_id = ANY($1))",
+        "DELETE FROM idempotency_keys WHERE account_id = ANY($1)",
+        "DELETE FROM ledger WHERE account_id = ANY($1)",
+        "DELETE FROM orders WHERE account_id = ANY($1)",
+        "DELETE FROM positions WHERE account_id = ANY($1)",
+        "INSERT INTO ledger (account_id, amount, reason) SELECT unnest($1), 10000.00, 'deposit'",
     ] {
-        sqlx::query(step).bind(account_id).execute(&mut *tx).await?;
+        sqlx::query(step)
+            .bind(&account_ids)
+            .execute(&mut *tx)
+            .await?;
     }
     sqlx::query("REVOKE UPDATE, DELETE ON ledger, audit_log FROM CURRENT_USER")
         .execute(&mut *tx)

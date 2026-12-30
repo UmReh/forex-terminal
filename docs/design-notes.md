@@ -50,7 +50,7 @@ Not built yet: `stop_loss` and `take_profit` are saved but do not close a positi
 - Prices, candle history and fills come from the simulator. No market is contacted.
 - The simulator fills the whole order after a short delay, at its current price. It has no depth, so a large order gets the same price as a small one.
 - It forgets its orders when the server stops. An order caught by a restart is therefore reported as never received, and becomes `rejected`. A real provider would remember it, and the same check would find the fill.
-- There is one demo user with a made-up deposit.
+- There are two demo users, each with a made-up deposit.
 
 ## Open questions
 

@@ -81,7 +81,11 @@ fn both_tokens(body: &Value) -> (String, String) {
 }
 
 pub async fn login(app: &Router) -> (String, String) {
-    let body = json!({ "email": "Demo@Example.com", "password": "demo-password" });
+    login_as(app, "Demo@Example.com").await
+}
+
+pub async fn login_as(app: &Router, email: &str) -> (String, String) {
+    let body = json!({ "email": email, "password": "demo-password" });
     let (status, _, body) = send(app, post("/api/v1/auth/login", body)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["expires_in"], 900);

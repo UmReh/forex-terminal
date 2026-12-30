@@ -44,7 +44,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:1420 and log in with `demo@example.com` and `demo-password`. For the desktop window, run `pnpm tauri dev` instead. Its first run compiles for several minutes.
+Open http://localhost:1420 and log in with `demo@example.com` and `demo-password`. A second account, `demo2@example.com`, has the same password. For the desktop window, run `pnpm tauri dev` instead. Its first run compiles for several minutes.
 
 ### Trade without the terminal
 
@@ -64,7 +64,7 @@ cd server
 cargo run -- reset-demo
 ```
 
-This deletes the orders, positions, ledger and audit log of the demo account.
+This deletes the orders, positions, ledger and audit log of both demo accounts.
 
 ## Use
 

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use super::tests::{get, login, post, send, test_state, with_token};
+use super::tests::{get, login, login_as, post, send, test_state, with_token};
 use super::{AppState, router};
 use crate::domain::types::{Symbol, now};
 use crate::lp::{ClOrdId, LiquidityProvider, LpError, LpEvent, LpOrder};
@@ -83,6 +83,16 @@ impl Desk {
         };
         desk.price(dec!(1.08441)).await;
         desk
+    }
+
+    async fn second_user(&self) -> Self {
+        let (token, _) = login_as(&self.app, "demo2@example.com").await;
+        Self {
+            state: self.state.clone(),
+            lp: self.lp.clone(),
+            app: self.app.clone(),
+            token,
+        }
     }
 
     async fn price(&self, bid: Decimal) {
@@ -379,39 +389,26 @@ async fn refuses_bad_orders() {
 }
 
 #[tokio::test]
-async fn other_accounts_stay_hidden() {
+async fn a_user_cannot_see_or_close_what_belongs_to_another() {
     let desk = Desk::open().await;
+    let other = desk.second_user().await;
     let (_, body) = desk.order(market("buy", "0.10")).await;
     desk.fill(dec!(1.08451)).await;
+    let order_path = format!("/orders/{}", body["order_id"].as_str().unwrap());
     let positions = desk.get("/positions").await;
+    let position_id = positions["positions"][0]["position_id"].as_str().unwrap();
 
-    let other: Uuid = sqlx::query_scalar(
-        "INSERT INTO users (email, password_hash) VALUES ('other@example.com', '') RETURNING user_id",
-    )
-    .fetch_one(&desk.state.db)
-    .await
-    .unwrap();
-    sqlx::query("INSERT INTO accounts (user_id, currency, leverage) VALUES ($1, 'USD', 100)")
-        .bind(other)
-        .execute(&desk.state.db)
-        .await
-        .unwrap();
+    assert_eq!(other.get("/orders").await["orders"], json!([]));
+    assert_eq!(other.get("/positions").await["positions"], json!([]));
+    assert_eq!(other.get("/account").await["equity"], "10000.00");
+    let request = with_token(get(&format!("/api/v1{order_path}")), &other.token);
+    assert_eq!(send(&other.app, request).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(other.close(position_id).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(other.close("not-a-uuid").await.0, StatusCode::NOT_FOUND);
 
-    let trading = &desk.state.trading;
-    let id = |value: &Value| Uuid::parse_str(value.as_str().unwrap()).unwrap();
-    let position_id = id(&positions["positions"][0]["position_id"]);
-    assert!(trading.orders(other).await.unwrap().is_empty());
-    assert!(trading.order(other, id(&body["order_id"])).await.is_err());
-    assert!(
-        trading
-            .close(other, Uuid::new_v4(), position_id)
-            .await
-            .is_err()
-    );
-    let overview = trading.overview(other).await.unwrap();
-    assert_eq!(overview.account.balance.to_string(), "0.00");
-    assert!(overview.positions.is_empty());
-    assert_eq!(desk.close("not-a-uuid").await.0, StatusCode::NOT_FOUND);
+    // The refused close sent nothing, and the owner can still close
+    assert_eq!(desk.lp.sent.lock().unwrap().len(), 1);
+    assert_eq!(desk.close(position_id).await.0, StatusCode::ACCEPTED);
 }
 
 #[tokio::test]
@@ -431,8 +428,11 @@ async fn the_ledger_cannot_be_rewritten() {
 }
 
 #[tokio::test]
-async fn reset_clears_the_demo_account_and_nothing_else() {
+async fn reset_clears_both_demo_accounts_and_nothing_else() {
     let desk = Desk::open().await;
+    let second = desk.second_user().await;
+    second.order(market("sell", "0.10")).await;
+    second.fill(dec!(1.08441)).await;
     desk.order(market("buy", "0.10")).await;
     desk.fill(dec!(1.08451)).await;
     let positions = desk.get("/positions").await;
@@ -452,10 +452,12 @@ async fn reset_clears_the_demo_account_and_nothing_else() {
     .unwrap();
 
     crate::db::reset_demo(&desk.state.db).await.unwrap();
-    assert_eq!(desk.get("/account").await["balance"], "10000.00");
-    assert_eq!(desk.get("/orders").await["orders"], json!([]));
-    assert_eq!(desk.get("/positions").await["positions"], json!([]));
-    assert_eq!(desk.count("SELECT count(*) FROM ledger").await, 2);
+    for user in [&desk, &second] {
+        assert_eq!(user.get("/account").await["balance"], "10000.00");
+        assert_eq!(user.get("/orders").await["orders"], json!([]));
+        assert_eq!(user.get("/positions").await["positions"], json!([]));
+    }
+    assert_eq!(desk.count("SELECT count(*) FROM ledger").await, 3);
     // And the ledger is append-only again
     assert!(
         sqlx::query("DELETE FROM ledger")

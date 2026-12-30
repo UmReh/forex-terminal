@@ -11,7 +11,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use uuid::Uuid;
 
-use super::tests::{login, test_state};
+use super::tests::{login, login_as, test_state};
 use super::{AppState, router};
 use crate::domain::types::now;
 use crate::lp::LpEvent;
@@ -71,6 +71,25 @@ async fn subscribe(socket: &mut Socket, data: Value) -> Value {
 async fn price(state: &AppState, bid: Decimal) {
     let quote = eurusd("a", bid, bid + dec!(0.0001), now());
     state.prices.apply(quote, now()).await.unwrap();
+}
+
+async fn buy(state: &AppState, token: &str) -> String {
+    let user_id = state.jwt.verify(token).unwrap().sub;
+    let request = json!({ "symbol": "EURUSD", "side": "buy", "type": "market", "volume": "0.10" });
+    let request = serde_json::from_value(request).unwrap();
+    let order = state
+        .trading
+        .place(user_id, Uuid::new_v4(), request)
+        .await
+        .unwrap();
+    let id = order.order_id.to_string();
+    let filled = LpEvent::Filled {
+        id: id.clone(),
+        volume: dec!(0.10),
+        price: dec!(1.08451),
+    };
+    state.trading.apply(filled).await.unwrap();
+    id
 }
 
 #[tokio::test]
@@ -148,22 +167,7 @@ async fn sends_orders_positions_and_the_account() {
     assert_eq!(snapshot["data"]["account"]["balance"], "10000.00");
     assert_eq!(snapshot["data"]["orders"], json!([]));
 
-    let user_id = state.jwt.verify(&token).unwrap().sub;
-    let request = json!({ "symbol": "EURUSD", "side": "buy", "type": "market", "volume": "0.10" });
-    let request = serde_json::from_value(request).unwrap();
-    let order = state
-        .trading
-        .place(user_id, Uuid::new_v4(), request)
-        .await
-        .unwrap();
-    let id = order.order_id.to_string();
-    let filled = LpEvent::Filled {
-        id: id.clone(),
-        volume: dec!(0.10),
-        price: dec!(1.08451),
-    };
-    state.trading.apply(filled).await.unwrap();
-
+    let id = buy(&state, &token).await;
     let update = receive(&mut socket).await;
     assert_eq!(update["type"], "order.updated");
     let expected = json!({
@@ -182,4 +186,24 @@ async fn sends_orders_positions_and_the_account() {
     let position = receive(&mut socket).await;
     assert_eq!(position["data"]["unrealized_pnl"], "14.80");
     assert_eq!(receive(&mut socket).await["data"]["equity"], "10014.80");
+}
+
+#[tokio::test]
+async fn updates_go_only_to_their_owner() {
+    let (state, url, token) = start().await;
+    price(&state, dec!(1.08441)).await;
+    let (other_token, _) = login_as(&router(state.clone()), "demo2@example.com").await;
+    let mut owner = log_in(&url, &token).await;
+    let mut other = log_in(&url, &other_token).await;
+    subscribe(&mut owner, json!({ "symbols": [] })).await;
+    subscribe(&mut other, json!({ "symbols": [] })).await;
+
+    buy(&state, &token).await;
+    assert_eq!(receive(&mut owner).await["type"], "order.updated");
+    let nothing = timeout(Duration::from_millis(300), other.next()).await;
+    assert!(nothing.is_err(), "{nothing:?}");
+
+    let snapshot = subscribe(&mut other, json!({ "symbols": [] })).await;
+    assert_eq!(snapshot["data"]["orders"], json!([]));
+    assert_eq!(snapshot["data"]["positions"], json!([]));
 }

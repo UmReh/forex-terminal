@@ -42,7 +42,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         None => {}
         Some("reset-demo") => {
             db::reset_demo(&db).await?;
-            tracing::info!("Demo account reset to 10000.00 USD. Log in again to see it.");
+            tracing::info!("Both demo accounts reset to 10000.00 USD. Log in again to see it.");
             return Ok(());
         }
         Some(other) => return Err(format!("Unknown command {other}. Try reset-demo.").into()),
