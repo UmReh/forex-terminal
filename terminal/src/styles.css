@@ -110,15 +110,6 @@ button:disabled {
   gap: 4px;
 }
 
-.credit {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.credit a {
-  color: inherit;
-}
-
 /* Terminal */
 
 .terminal {

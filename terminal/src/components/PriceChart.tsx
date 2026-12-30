@@ -26,7 +26,7 @@ function newChart(container: HTMLElement) {
     layout: {
       background: { color: "transparent" },
       textColor: "#9fb0c0",
-      attributionLogo: false, // The licence then needs the credit in Login.tsx
+      attributionLogo: false,
       fontFamily: "Bahnschrift, system-ui, sans-serif",
     },
     grid: { vertLines: { color: line }, horzLines: { color: line } },

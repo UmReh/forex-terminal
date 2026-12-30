@@ -130,7 +130,3 @@ The server tests need `server/.env`. They use temporary tables and leave the dem
 - The session is kept in memory, so reloading the terminal asks for a login again.
 - Login attempts are not limited, and the server only listens on this computer.
 - Candles are kept in memory and start again with the server.
-
-## Credits
-
-Charts use [Lightweight Charts](https://github.com/tradingview/lightweight-charts)™. Copyright TradingView, Inc. https://www.tradingview.com/
