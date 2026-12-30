@@ -15,9 +15,13 @@ const FIRST_RETRY_MS = 1000;
 const LONGEST_RETRY_MS = 30_000;
 
 // Both return a function that closes the connection for good
-export function connectServer(token: string, symbols: string[], handlers: SocketHandlers) {
+export function connectServer(
+  token: string,
+  symbols: string[],
+  handlers: SocketHandlers,
+  lastSeq?: number,
+) {
   let socket: WebSocket;
-  let lastSeq: number | undefined;
   let retryDelay = FIRST_RETRY_MS;
   let retryTimer: number | undefined;
 
@@ -59,6 +63,12 @@ export function connectServer(token: string, symbols: string[], handlers: Socket
   };
 }
 
-export function connect(token: string, symbols: string[], handlers: SocketHandlers) {
-  return useMock ? mock.connect(token, symbols, handlers) : connectServer(token, symbols, handlers);
+export function connect(
+  token: string,
+  symbols: string[],
+  handlers: SocketHandlers,
+  lastSeq?: number,
+) {
+  if (useMock) return mock.connect(token, symbols, handlers);
+  return connectServer(token, symbols, handlers, lastSeq);
 }

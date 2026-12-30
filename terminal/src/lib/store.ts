@@ -164,9 +164,11 @@ export const useStore = create<State & Actions>((set, get) => {
       set({ instruments, symbol: symbols[0], notice: "" });
       session.saveTokens(tokens);
       const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
+      let lastSeq: number | undefined;
       const handlers: SocketHandlers = {
         onStatus: (status) => set({ status }),
         onMessage(message) {
+          lastSeq = message.seq;
           if (message.type === "quote") {
             waiting.push(received(message.data));
             return;
@@ -182,7 +184,7 @@ export const useStore = create<State & Actions>((set, get) => {
       let closeSocket = connect(tokens.access_token, symbols, handlers);
       openSocket = () => {
         closeSocket();
-        closeSocket = connect(get().token ?? "", symbols, handlers);
+        closeSocket = connect(get().token ?? "", symbols, handlers, lastSeq);
       };
       disconnect = () => {
         clearInterval(timer);

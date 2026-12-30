@@ -63,6 +63,13 @@ it("reconnects and sends the last seq it saw", () => {
   expect(newest().sent[1].data.last_seq).toBe(9);
 });
 
+it("can start from the last seq of an earlier connection", () => {
+  disconnect();
+  disconnect = connectServer("token-2", ["EURUSD"], handlers, 9);
+  newest().onopen?.();
+  expect(newest().sent[1].data.last_seq).toBe(9);
+});
+
 it("waits 1, 2, 4... up to 30 seconds, and starts over after a snapshot", () => {
   for (const seconds of [1, 2, 4, 8, 16, 30, 30]) {
     const before = FakeSocket.all.length;
