@@ -32,7 +32,7 @@ Fill in the password and a secret in `.env`, then start the server. It creates i
 cargo run
 ```
 
-It is ready when it prints `Listening on http://127.0.0.1:8080`.
+It is ready when it prints `Listening on http://127.0.0.1:8080`. If port 8080 is taken, change `PORT` in `server/.env`, and set `VITE_API_URL` in `terminal/.env` to the same port.
 
 ### 3. Terminal
 
@@ -45,6 +45,8 @@ pnpm dev
 ```
 
 Open http://localhost:1420 and log in with `demo@example.com` and `demo-password`. A second account, `demo2@example.com`, has the same password. For the desktop window, run `pnpm tauri dev` instead. Its first run compiles for several minutes.
+
+To build an installer, run `pnpm tauri build`. It ends up in `terminal/src-tauri/target/release/bundle`.
 
 ### Trade without the terminal
 

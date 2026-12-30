@@ -43,6 +43,8 @@ Candles are kept in memory. The first 120 are invented at startup, so history ch
 - **Slippage.** `max_slippage_points` becomes a limit price for the provider, which rejects the order if the market moved further.
 - **No stored balance.** The balance is the sum of the `ledger` table. The server's database user may add rows to `ledger` and `audit_log` but not change or delete them. It owns the tables and could give that right back to itself, so this prevents mistakes, not an attacker.
 
+One gap with a real provider: if an order is slow to arrive, the provider may answer "unknown order" while it is still on its way. The server would mark it `rejected`, and a later fill would be refused and only logged. The simulator receives orders at once, so this cannot happen here. A real provider needs a waiting time before "unknown order" counts as final.
+
 Not built yet: `stop_loss` and `take_profit` are saved but do not close a position, partial fills are refused, and there is no stop-out when margin runs out.
 
 ## What is simulated
