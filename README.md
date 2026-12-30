@@ -181,7 +181,7 @@ The server reads `server/.env`.
 | [docs/design-notes.md](docs/design-notes.md) | Design decisions and open questions |
 | [docs/openapi.json](docs/openapi.json) | The REST API |
 | [docs/websocket.md](docs/websocket.md) | The WebSocket messages |
-| [docs/demo-script.md](docs/demo-script.md) | A longer live demo, with the crash and the repeated order |
+| [docs/demo-script.md](docs/demo-script.md) | What the video shows, and steps to try the crash and the repeated order |
 
 ## Project layout
 
