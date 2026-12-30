@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../api/api";
+import { createSession } from "../api/session";
 import { connect } from "../api/socket";
 import type { SocketHandlers, SocketStatus } from "../api/socket";
 import { RequestError } from "../api/types";
@@ -13,7 +14,6 @@ import type {
   Position,
   Quote,
   ServerMessage,
-  Tokens,
 } from "../api/types";
 import { addTick } from "./candles";
 import { pnl } from "./money";
@@ -115,73 +115,24 @@ function applyMessage(state: State, message: ServerMessage): Partial<State> {
 }
 
 const SCREEN_UPDATE_MS = 250;
-const RENEW_BEFORE_EXPIRY_MS = 60_000;
-const RENEW_RETRY_MS = 5000;
 
 let disconnect = () => {};
 let openSocket = () => {};
-let refreshToken: string | null = null;
-let renewTimer: number | undefined;
-let renewing: Promise<boolean> | null = null;
 // Quotes that arrived since the last screen update
 let waiting: LiveQuote[] = [];
 // An order we sent without learning whether the server got it
 let unconfirmed: { request: string; key: string } | null = null;
 
 export const useStore = create<State & Actions>((set, get) => {
-  function saveTokens(tokens: Tokens) {
-    refreshToken = tokens.refresh_token;
-    set({ token: tokens.access_token });
-    clearTimeout(renewTimer);
-    renewTimer = setTimeout(renewSoon, tokens.expires_in * 1000 - RENEW_BEFORE_EXPIRY_MS);
-  }
-
-  // Returns whether we have a new token
-  async function requestTokens(oldToken: string): Promise<boolean> {
-    try {
-      const tokens = await api.refresh(oldToken);
-      if (refreshToken !== oldToken) return false; // Logged out meanwhile
-      saveTokens(tokens);
-      openSocket(); // The old connection would end with the old token
-      return true;
-    } catch (cause) {
-      if (refreshToken !== oldToken) return false;
-      if (cause instanceof RequestError && cause.code === "UNAUTHORIZED") {
-        get().logout();
-        set({ notice: "Your session has ended. Log in again." });
-      } else {
-        clearTimeout(renewTimer);
-        renewTimer = setTimeout(renewSoon, RENEW_RETRY_MS);
-      }
-      return false;
-    }
-  }
-
-  // A refresh token works once, and using it twice ends the session. So everyone who needs a
-  // new token at the same time waits for the same request.
-  function renew(): Promise<boolean> {
-    if (!refreshToken) return Promise.resolve(false);
-    renewing ??= requestTokens(refreshToken).finally(() => (renewing = null));
-    return renewing;
-  }
-
-  const renewSoon = () => void renew();
-
-  // After a 401, gets a new token and tries once more
-  async function withToken<T>(call: (token: string) => Promise<T>): Promise<T> {
-    const token = get().token ?? "";
-    try {
-      return await call(token);
-    } catch (cause) {
-      const expired = cause instanceof RequestError && cause.code === "UNAUTHORIZED";
-      if (!expired) throw cause;
-      // Another request may have renewed it already
-      const renewed = get().token !== token || (await renew());
-      const newToken = get().token;
-      if (!renewed || !newToken) throw cause;
-      return call(newToken);
-    }
-  }
+  const session = createSession({
+    getToken: () => get().token,
+    setToken: (token) => set({ token }),
+    onRenewed: () => openSocket(), // The old connection would end with the old token
+    onEnded() {
+      get().logout();
+      set({ notice: "Your session has ended. Log in again." });
+    },
+  });
 
   return {
     ...loggedOut,
@@ -193,7 +144,7 @@ export const useStore = create<State & Actions>((set, get) => {
 
       async function loadHistory() {
         try {
-          const load = (s: string) => withToken((token) => api.getCandles(token, s));
+          const load = (s: string) => session.withToken((token) => api.getCandles(token, s));
           const history = await Promise.all(symbols.map(load));
           if (!get().token) return; // Logged out meanwhile
           const candles = Object.fromEntries(symbols.map((s, index) => [s, history[index]]));
@@ -211,7 +162,7 @@ export const useStore = create<State & Actions>((set, get) => {
       };
 
       set({ instruments, symbol: symbols[0], notice: "" });
-      saveTokens(tokens);
+      session.saveTokens(tokens);
       const timer = setInterval(showQuotes, SCREEN_UPDATE_MS);
       const handlers: SocketHandlers = {
         onStatus: (status) => set({ status }),
@@ -226,7 +177,7 @@ export const useStore = create<State & Actions>((set, get) => {
           // Also after a reconnect, to fill in the candles we missed
           if (message.type === "snapshot") void loadHistory();
         },
-        onExpired: renewSoon,
+        onExpired: session.renewSoon,
       };
       let closeSocket = connect(tokens.access_token, symbols, handlers);
       openSocket = () => {
@@ -242,9 +193,7 @@ export const useStore = create<State & Actions>((set, get) => {
 
     logout() {
       disconnect();
-      clearTimeout(renewTimer);
-      refreshToken = null;
-      renewing = null;
+      session.clear();
       unconfirmed = null;
       set(loggedOut);
     },
@@ -257,7 +206,7 @@ export const useStore = create<State & Actions>((set, get) => {
       const key = unconfirmed?.request === request ? unconfirmed.key : crypto.randomUUID();
       unconfirmed = { request, key };
       try {
-        const accepted = await withToken((token) => api.placeOrder(token, order, key));
+        const accepted = await session.withToken((token) => api.placeOrder(token, order, key));
         unconfirmed = null;
         return accepted;
       } catch (cause) {
@@ -269,7 +218,7 @@ export const useStore = create<State & Actions>((set, get) => {
 
     closePosition(positionId) {
       const key = crypto.randomUUID();
-      return withToken((token) => api.closePosition(token, positionId, key));
+      return session.withToken((token) => api.closePosition(token, positionId, key));
     },
   };
 });
